@@ -8,14 +8,23 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+            Intent.ACTION_BOOT_COMPLETED -> {
                 if (Prefs.startOnBoot(context)) {
                     Prefs.setEnabled(context, true)
-                    PowerRecovery.schedule(context)
-                    SpeedService.start(context)
+                    start(context)
+                } else {
+                    // The recovery job survives a reboot; it must not start the meter either.
+                    Prefs.setEnabled(context, false)
+                    PowerRecovery.cancel(context)
                 }
             }
+            // An update keeps the meter as it was: running stays running, Quit stays Quit.
+            Intent.ACTION_MY_PACKAGE_REPLACED -> if (Prefs.enabled(context)) start(context)
         }
+    }
+
+    private fun start(context: Context) {
+        PowerRecovery.schedule(context)
+        SpeedService.start(context)
     }
 }

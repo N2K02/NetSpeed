@@ -51,14 +51,13 @@ dependencies {
     // Icons used by the app bar and Updates menu.
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.11.0")
-    // In-app updates (AppUpdater)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
 
  // Opt-in compile-only shared library evaluation; no production runtime cutover.
 dependencies {
-    implementation("dev.n2k02:theme:0.1.15")
-    implementation("dev.n2k02:updater:0.1.39")
+    implementation("dev.n2k02:theme:0.1.19")
+    implementation("dev.n2k02:updater:0.1.46")
     testImplementation("junit:junit:4.13.2")
 }
 

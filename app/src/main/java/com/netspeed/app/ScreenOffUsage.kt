@@ -1,0 +1,53 @@
+package com.netspeed.app
+
+import kotlin.math.ln
+import kotlin.math.sqrt
+
+/** One stretch with the screen off. */
+internal data class ScreenOffPeriod(val durationMs: Long, val bytes: Long, val unusual: Boolean)
+
+/**
+ * Learns on the phone how much data normally flows while the screen is off, and points out a
+ * stretch that is far above it. Such traffic comes from apps in the background and drains the
+ * battery. The model is three numbers: how many stretches it has seen, and the usual level and
+ * spread of the hourly rate on a logarithmic scale, with recent stretches counting more.
+ */
+internal data class ScreenOffModel(val count: Int = 0, val mean: Double = 0.0, val variance: Double = 0.0) {
+
+    fun isUnusual(durationMs: Long, bytes: Long): Boolean {
+        if (count < MIN_STRETCHES || bytes < MIN_BYTES || !counts(durationMs, bytes)) return false
+        return level(durationMs, bytes) > mean + 2.5 * maxOf(sqrt(variance), MIN_SPREAD)
+    }
+
+    fun learn(durationMs: Long, bytes: Long): ScreenOffModel {
+        if (!counts(durationMs, bytes)) return this
+        val value = level(durationMs, bytes)
+        if (count == 0) return ScreenOffModel(1, value, 0.0)
+        // Average over all stretches at first, then lean on the recent ones.
+        val weight = maxOf(1.0 / (count + 1), MIN_WEIGHT)
+        val difference = value - mean
+        return ScreenOffModel(
+            count = (count + 1).coerceAtMost(1_000),
+            mean = mean + weight * difference,
+            variance = (1 - weight) * (variance + weight * difference * difference),
+        )
+    }
+
+    companion object {
+        const val MIN_DURATION_MS = 10 * 60_000L
+        const val MIN_BYTES = 20_000_000L
+        const val MIN_STRETCHES = 8
+        private const val MIN_WEIGHT = 0.08
+        private const val MIN_SPREAD = 0.6
+
+        /** Short pauses, and counters that restarted with the phone, say nothing. */
+        fun counts(durationMs: Long, bytes: Long) = durationMs >= MIN_DURATION_MS && bytes >= 0L
+
+        private fun level(durationMs: Long, bytes: Long): Double =
+            ln(1.0 + bytes / 1_000.0 / (durationMs / 3_600_000.0))
+
+        fun restored(count: Int, mean: Float, variance: Float): ScreenOffModel =
+            if (count <= 0 || !mean.isFinite() || !variance.isFinite() || variance < 0f) ScreenOffModel()
+            else ScreenOffModel(count, mean.toDouble(), variance.toDouble())
+    }
+}

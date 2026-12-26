@@ -43,11 +43,8 @@ class SpeedService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         AppLog.init(applicationContext)
-        if (!Prefs.enabled(this)) {
-            AppLog.add("SERVICE", "METER_START_REJECTED")
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        // Android stops the whole app when a service started for the foreground ends before it
+        // was promoted, so promote first and check the setting afterwards.
         try {
             promoteToForeground()
         } catch (error: Exception) {
@@ -56,7 +53,14 @@ class SpeedService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!Prefs.enabled(this) || !SpeedOverlay.start(this)) {
+        if (!Prefs.enabled(this)) {
+            AppLog.add("SERVICE", "METER_START_REJECTED")
+            SpeedOverlay.stop()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!SpeedOverlay.start(this)) {
             AppLog.add("SERVICE", "METER_START_REJECTED")
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

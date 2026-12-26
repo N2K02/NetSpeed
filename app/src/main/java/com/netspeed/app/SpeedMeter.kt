@@ -47,7 +47,33 @@ class SpeedMeter(context: Context) {
     private fun vpnActive(): Boolean =
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
 
-    fun sample(): Reading {
+    /** Raw counters and whether a VPN doubles them, for comparing two moments. */
+    internal fun counter(): Counter? = rawBytes()?.let { Counter(it, vpnActive()) }
+
+    internal data class Counter(val bytes: Long, val vpn: Boolean) {
+        /** Null when a VPN was switched in between: the two readings count differently. */
+        fun usedSince(before: Counter): Long? =
+            if (vpn != before.vpn) null else (bytes - before.bytes).let { if (vpn) it / 2 else it }
+    }
+
+    /** Bytes received and sent since the phone started, or null when Android doesn't count them. */
+    fun totalBytes(): Long? = rawBytes()?.let { (it * share()).toLong() }
+
+    private fun rawBytes(): Long? {
+        val rx = TrafficStats.getTotalRxBytes()
+        val tx = TrafficStats.getTotalTxBytes()
+        if (rx == TrafficStats.UNSUPPORTED.toLong() || tx == TrafficStats.UNSUPPORTED.toLong()) return null
+        return rx + tx
+    }
+
+    private fun share() = if (vpnActive()) 0.5 else 1.0
+
+    /**
+     * Null when there is nothing to compare yet: right after [reset], or when the previous
+     * reading is too recent to divide by. A few milliseconds would turn one packet into a
+     * huge speed, or a busy connection into zero.
+     */
+    fun sample(): Reading? {
         val rx = TrafficStats.getTotalRxBytes()
         val tx = TrafficStats.getTotalTxBytes()
         val now = SystemClock.elapsedRealtime()
@@ -59,6 +85,7 @@ class SpeedMeter(context: Context) {
             return Reading(0.0, 0.0)
         }
 
+        if (lastRx >= 0 && now - lastTime < MIN_WINDOW_MS) return null
         val first = lastRx < 0 || lastTx < 0
         val seconds = (now - lastTime) / 1000.0
         val dRx = rx - lastRx
@@ -68,18 +95,27 @@ class SpeedMeter(context: Context) {
         lastTime = now
 
         // First sample, or counters were reset (network switch): nothing to compare yet.
-        if (first || seconds <= 0.0 || dRx < 0 || dTx < 0) return Reading(0.0, 0.0)
+        if (first || seconds <= 0.0 || dRx < 0 || dTx < 0) return null
 
-        val share = if (vpnActive()) 0.5 else 1.0
+        val share = share()
         return Reading(dRx * 8.0 / seconds * share, dTx * 8.0 / seconds * share)
     }
 
     companion object {
+        const val MIN_WINDOW_MS = 500L
+
         /**
          * Whole number with Kb or Mb next to it (kilobits / megabits per second).
-         * Below 1000 Kb it shows Kb, from there on Mb.
+         * Below 1000 Kb it shows Kb, from there on Mb. With [bytes] it shows KB and MB per
+         * second, with one decimal below 10 MB because a megabyte is eight times coarser.
          */
-        fun format(bitsPerSec: Double): String {
+        fun format(bitsPerSec: Double, bytes: Boolean = false): String {
+            if (bytes) {
+                val kilobytes = (bitsPerSec / 8_000.0).roundToLong()
+                if (kilobytes < 1000) return "$kilobytes KB"
+                val tenths = (bitsPerSec / 800_000.0).roundToLong()
+                return if (tenths < 100) "${tenths / 10}.${tenths % 10} MB" else "${(tenths / 10.0).roundToLong()} MB"
+            }
             val kb = (bitsPerSec / 1000.0).roundToLong()
             if (kb < 1000) return "$kb Kb"
             return "${(bitsPerSec / 1_000_000.0).roundToLong()} Mb"

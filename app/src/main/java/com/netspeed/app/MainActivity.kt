@@ -10,10 +10,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.rounded.Settings as SettingsIcon
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -85,6 +85,12 @@ class MainActivity : ComponentActivity() {
     private var showingNetworkRefresh by mutableStateOf(false)
     private var showingOverlayPosition by mutableStateOf(false)
     private var showingStartup by mutableStateOf(false)
+    private var showingAppearance by mutableStateOf(false)
+    private var byteUnits by mutableStateOf(false)
+    private var automaticRefresh by mutableStateOf(true)
+    private var readings by mutableStateOf<List<SpeedMeter.Reading>>(emptyList())
+    private var totalBytes by mutableStateOf<Long?>(null)
+    private var screenOff by mutableStateOf<ScreenOffPeriod?>(null)
     private var startOnBoot by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,7 +100,26 @@ class MainActivity : ComponentActivity() {
         // The status-bar meter is always enabled when the app is opened; Quit still stops it.
         Prefs.setEnabled(this, true)
         loadPrefs()
+        savedInstanceState?.let(::restorePage)
         setContent { NetSpeedTheme { SettingsScreen() } }
+    }
+
+    /** Rotation and theme changes keep the open page. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBooleanArray(PAGE_KEY, booleanArrayOf(
+            showingSettings, showingUpdates, showingNetworkRefresh, showingOverlayPosition, showingStartup, showingAppearance,
+        ))
+    }
+
+    private fun restorePage(state: Bundle) {
+        val page = state.getBooleanArray(PAGE_KEY)?.takeIf { it.size == 6 } ?: return
+        showingSettings = page[0]
+        showingUpdates = page[1]
+        showingNetworkRefresh = page[2]
+        showingOverlayPosition = page[3]
+        showingStartup = page[4]
+        showingAppearance = page[5]
     }
 
     override fun onResume() {
@@ -106,11 +131,13 @@ class MainActivity : ComponentActivity() {
             SpeedService.start(this)
         }
         SpeedOverlay.listener = { d, u -> runOnUiThread { down = d; up = u } }
+        SpeedOverlay.onReading = { readings = SpeedOverlay.history.snapshot() }
         refresh()
     }
 
     override fun onPause() {
         SpeedOverlay.listener = null
+        SpeedOverlay.onReading = null
         super.onPause()
     }
 
@@ -121,12 +148,17 @@ class MainActivity : ComponentActivity() {
         textSize = Prefs.textSize(this)
         whiteText = Prefs.whiteText(this)
         startOnBoot = Prefs.startOnBoot(this)
+        byteUnits = Prefs.byteUnits(this)
+        automaticRefresh = Prefs.automaticRefresh(this)
     }
 
     private fun refresh() {
         allowed = Settings.canDrawOverlays(this)
         down = SpeedOverlay.lastDown
         up = SpeedOverlay.lastUp
+        readings = SpeedOverlay.history.snapshot()
+        totalBytes = SpeedMeter(this).totalBytes()
+        screenOff = Prefs.lastScreenOff(this)
         batteryOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
     }
 
@@ -148,15 +180,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openDataUsage() {
+        runCatching { startActivity(Intent(Settings.ACTION_DATA_USAGE_SETTINGS)) }
+            .recoverCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+    }
+
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun SettingsScreen() {
         val updateStatus by LiveUpdater.controller.status.collectAsState()
         BackHandler(enabled = showingUpdates) { showingUpdates = false; showingSettings = true }
         BackHandler(enabled = showingStartup) { showingStartup = false; showingSettings = true }
+        BackHandler(enabled = showingAppearance) { showingAppearance = false; showingSettings = true }
         BackHandler(enabled = showingNetworkRefresh) { showingNetworkRefresh = false; showingSettings = true }
         BackHandler(enabled = showingOverlayPosition) { showingOverlayPosition = false; showingSettings = true }
-        BackHandler(enabled = showingSettings && !showingUpdates && !showingNetworkRefresh && !showingOverlayPosition && !showingStartup) { showingSettings = false }
+        BackHandler(enabled = showingSettings && !showingUpdates && !showingNetworkRefresh && !showingOverlayPosition && !showingStartup && !showingAppearance) { showingSettings = false }
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -170,7 +208,8 @@ class MainActivity : ComponentActivity() {
                                     showingUpdates -> Icons.Rounded.SystemUpdate
                                     showingNetworkRefresh -> Icons.Rounded.Refresh
                                     showingOverlayPosition -> Icons.Rounded.Tune
-                                    showingStartup -> Icons.Rounded.Article
+                                    showingStartup -> Icons.Rounded.RestartAlt
+                                    showingAppearance -> Icons.Rounded.Palette
                                     showingSettings -> Icons.Rounded.SettingsIcon
                                     else -> Icons.Rounded.Home
                                 },
@@ -183,6 +222,7 @@ class MainActivity : ComponentActivity() {
                                 showingNetworkRefresh -> "Network refresh"
                                 showingOverlayPosition -> "Overlay position"
                                 showingStartup -> "Startup"
+                                showingAppearance -> "Appearance"
                                 showingSettings -> "Settings"
                                 else -> "Home"
                             })
@@ -212,15 +252,15 @@ class MainActivity : ComponentActivity() {
                             tonalElevation = 0.dp,
                         ) {
                             NavigationBarItem(
-                                selected = !showingUpdates && !showingSettings && !showingNetworkRefresh && !showingOverlayPosition && !showingStartup,
-                                onClick = { showingUpdates = false; showingNetworkRefresh = false; showingOverlayPosition = false; showingStartup = false; showingSettings = false },
+                                selected = !showingUpdates && !showingSettings && !showingNetworkRefresh && !showingOverlayPosition && !showingStartup && !showingAppearance,
+                                onClick = { showingUpdates = false; showingNetworkRefresh = false; showingOverlayPosition = false; showingStartup = false; showingAppearance = false; showingSettings = false },
                                 icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
                                 label = { Text("Home") },
                                 alwaysShowLabel = true,
                             )
                             NavigationBarItem(
-                                selected = showingSettings || showingUpdates || showingNetworkRefresh || showingOverlayPosition || showingStartup,
-                                onClick = { showingUpdates = false; showingNetworkRefresh = false; showingOverlayPosition = false; showingStartup = false; showingSettings = true },
+                                selected = showingSettings || showingUpdates || showingNetworkRefresh || showingOverlayPosition || showingStartup || showingAppearance,
+                                onClick = { showingUpdates = false; showingNetworkRefresh = false; showingOverlayPosition = false; showingStartup = false; showingAppearance = false; showingSettings = true },
                                 icon = { dev.n2k02.updater.N2K02UpdateBadgedIcon(updateStatus) { Icon(Icons.Rounded.SettingsIcon, contentDescription = "Settings") } },
                                 label = { Text("Settings") },
                                 alwaysShowLabel = true,
@@ -249,11 +289,25 @@ class MainActivity : ComponentActivity() {
                             androidx.compose.material3.ListItem(
                                 headlineContent = { Text("Start on boot") },
                                 supportingContent = { Text("Automatically restart the network meter after your phone restarts") },
-                                leadingContent = { Icon(Icons.Rounded.Article, contentDescription = null) },
+                                leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
+                                modifier = Modifier.clickable { startOnBoot = !startOnBoot; Prefs.setStartOnBoot(this@MainActivity, startOnBoot) },
                                 trailingContent = { Switch(checked = startOnBoot, onCheckedChange = { startOnBoot = it; Prefs.setStartOnBoot(this@MainActivity, it) }) },
                             )
                         }
                     }
+                    if (!batteryOk) item {
+                        ActionCard(
+                            title = "Keep running in the background",
+                            text = "Your phone may stop the meter to save battery. Let NetSpeed run without battery limits so it stays on.",
+                            onClick = ::openBatterySetting,
+                        )
+                    }
+                }
+            } else if (showingAppearance) {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+                ) {
+                    item { LookCard() }
                 }
             } else if (showingNetworkRefresh) {
                 LazyColumn(
@@ -321,9 +375,18 @@ class MainActivity : ComponentActivity() {
                     }
                     item {
                         androidx.compose.material3.ListItem(
+                            headlineContent = { Text("Appearance") },
+                            supportingContent = { Text("Text size, text colour and speed units") },
+                            leadingContent = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                            trailingContent = { Text("›", color = MaterialTheme.colorScheme.primary) },
+                            modifier = Modifier.clickable { showingAppearance = true; showingSettings = false },
+                        )
+                    }
+                    item {
+                        androidx.compose.material3.ListItem(
                             headlineContent = { Text("Startup") },
                             supportingContent = { Text(if (startOnBoot) "Starts automatically after reboot" else "Manual start after reboot") },
-                            leadingContent = { Icon(Icons.Rounded.Article, contentDescription = null) },
+                            leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
                             trailingContent = { Text("›", color = MaterialTheme.colorScheme.primary) },
                             modifier = Modifier.clickable { showingStartup = true; showingSettings = false },
                         )
@@ -367,6 +430,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    if (totalBytes != null || screenOff != null) item { DataCard() }
                 }
             }
         }
@@ -378,7 +442,7 @@ class MainActivity : ComponentActivity() {
         content: @Composable () -> Unit,
     ) {
         Card(
-            
+            colors = CardDefaults.cardColors(containerColor = containerColor),
             shape = MaterialTheme.shapes.extraLarge,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -391,6 +455,42 @@ class MainActivity : ComponentActivity() {
         SpeedRow("Download", down, MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
         SpeedRow("Upload", up, MaterialTheme.colorScheme.tertiary)
+        if (readings.size > 1) {
+            val peak = readings.maxOf { maxOf(it.downBps, it.upBps) }
+            val peakText = SpeedMeter.format(peak, byteUnits)
+            Spacer(Modifier.height(16.dp))
+            SpeedGraph(readings, peakText)
+            Spacer(Modifier.height(6.dp))
+            LabelWithValue("Recent peak", peakText)
+        }
+    }
+
+    /** What the counters say, and whether the last screen-off stretch was out of the ordinary. */
+    @Composable
+    private fun DataCard() {
+        val period = screenOff
+        val unusual = period?.unusual == true
+        val scheme = MaterialTheme.colorScheme
+        SettingCard(containerColor = if (unusual) scheme.errorContainer else scheme.surfaceContainerHighest) {
+            totalBytes?.let { LabelWithValue("Data since your phone started", DataText.bytes(it)) }
+            if (period != null) {
+                Spacer(Modifier.height(8.dp))
+                LabelWithValue(
+                    "Last time the screen was off",
+                    "${DataText.bytes(period.bytes)} in ${DataText.duration(period.durationMs)}",
+                )
+            }
+            if (unusual) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "That is far more than usual. An app may be busy in the background, which also uses battery.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onErrorContainer,
+                )
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(onClick = ::openDataUsage) { Text("See which apps") }
+            }
+        }
     }
 
     @Composable
@@ -407,7 +507,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ActionCard(text: String, onClick: () -> Unit, title: String? = null, error: Boolean = false) {
         val scheme = MaterialTheme.colorScheme
-        SettingCard(containerColor = scheme.surfaceContainer) {
+        SettingCard(containerColor = if (error) scheme.errorContainer else scheme.surfaceContainer) {
             if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
             Text(
                 text,
@@ -493,6 +593,28 @@ class MainActivity : ComponentActivity() {
             Text("1 sec", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("10 sec", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.clickable { changeAutomaticRefresh(!automaticRefresh) },
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Save battery automatically", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Checks less often while the network is quiet or Battery Saver is on, and returns to your interval as soon as data flows.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = automaticRefresh, onCheckedChange = ::changeAutomaticRefresh)
+        }
+    }
+
+    private fun changeAutomaticRefresh(enabled: Boolean) {
+        automaticRefresh = enabled
+        Prefs.setAutomaticRefresh(this, enabled)
+        SpeedOverlay.applySettings()
     }
 
     @Composable
@@ -507,6 +629,12 @@ class MainActivity : ComponentActivity() {
         Spacer(Modifier.height(8.dp))
         Choice(listOf(1 to "White", 0 to "Black"), if (whiteText) 1 else 0) {
             whiteText = it == 1; Prefs.setWhiteText(this@MainActivity, it == 1); SpeedOverlay.applySettings()
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Speed units", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Choice(listOf(0 to "Bits (Mb)", 1 to "Bytes (MB)"), if (byteUnits) 1 else 0) {
+            byteUnits = it == 1; Prefs.setByteUnits(this@MainActivity, it == 1); SpeedOverlay.applySettings()
         }
     }
 
@@ -526,5 +654,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val H_MIN = 0f
+        const val PAGE_KEY = "page"
     }
 }
