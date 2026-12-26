@@ -57,12 +57,5 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-
-        <!-- Shares a downloaded update APK with Android's installer (read-only, not exported) -->
-        <provider
-            android:name=".UpdateFileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true" />
     </application>
 </manifest>

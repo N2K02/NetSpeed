@@ -29,6 +29,30 @@ object Prefs {
     fun whiteText(ctx: Context) = sp(ctx).getBoolean("whiteText", true)
     fun setWhiteText(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("whiteText", v).apply()
 
+    /** Show bytes (KB, MB) instead of bits (Kb, Mb) per second. */
+    fun byteUnits(ctx: Context) = sp(ctx).getBoolean("byteUnits", false)
+    fun setByteUnits(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("byteUnits", v).apply()
+
+    /** Read the counters less often by itself while the network is quiet or Battery Saver is on. */
+    fun automaticRefresh(ctx: Context) = sp(ctx).getBoolean("automaticRefresh", true)
+    fun setAutomaticRefresh(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("automaticRefresh", v).apply()
+
+    internal fun screenOffModel(ctx: Context): ScreenOffModel = ScreenOffModel.restored(
+        sp(ctx).getInt("offCount", 0), sp(ctx).getFloat("offMean", 0f), sp(ctx).getFloat("offVariance", 0f),
+    )
+
+    internal fun lastScreenOff(ctx: Context): ScreenOffPeriod? {
+        val duration = sp(ctx).getLong("offDuration", 0L)
+        return if (duration <= 0L) null
+        else ScreenOffPeriod(duration, sp(ctx).getLong("offBytes", 0L), sp(ctx).getBoolean("offUnusual", false))
+    }
+
+    internal fun saveScreenOff(ctx: Context, model: ScreenOffModel, last: ScreenOffPeriod) = sp(ctx).edit()
+        .putInt("offCount", model.count).putFloat("offMean", model.mean.toFloat())
+        .putFloat("offVariance", model.variance.toFloat())
+        .putLong("offDuration", last.durationMs).putLong("offBytes", last.bytes)
+        .putBoolean("offUnusual", last.unusual).apply()
+
     /** Horizontal position in the status bar, 0 = far left … 1000 = far right. */
     fun position(ctx: Context) = sp(ctx).getInt("sbPos", H_DEFAULT).coerceIn(0, 1000)
     fun setPosition(ctx: Context, v: Int) = sp(ctx).edit().putInt("sbPos", v.coerceIn(0, 1000)).apply()

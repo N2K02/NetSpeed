@@ -15,6 +15,9 @@ class NetSpeedStartOnBootContractTest {
         assertTrue(prefs.contains("putBoolean(\"start_on_boot\", value)"))
         assertTrue(receiver.contains("if (Prefs.startOnBoot(context))"))
         assertTrue(receiver.contains("SpeedService.start(context)"))
+        // Quit stays Quit through an app update, and the recovery job respects the boot setting.
+        assertTrue(receiver.contains("Intent.ACTION_MY_PACKAGE_REPLACED -> if (Prefs.enabled(context)) start(context)"))
+        assertTrue(receiver.contains("PowerRecovery.cancel(context)"))
         assertTrue(manifest.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
     }
 }

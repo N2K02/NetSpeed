@@ -41,6 +41,8 @@ class NetSpeedNavigationContractTest {
         assertTrue(screen().contains("showingNetworkRefresh = false; showingSettings = true"))
         assertTrue(settings.contains("headlineContent = { Text(\"About & updates\") }"))
         assertTrue(settings.contains("showingUpdates = true"))
+        assertTrue(settings.contains("headlineContent = { Text(\"Appearance\") }"))
+        assertTrue(screen().contains("item { LookCard() }"))
         assertFalse(settings.contains("SpeedCard()"))
         assertFalse(settings.contains("EnableCard()"))
         assertFalse(settings.contains("Refresh interval"))

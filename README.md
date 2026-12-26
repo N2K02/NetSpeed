@@ -11,7 +11,9 @@ NetSpeed is a free, open-source Android app that displays live download and uplo
 - Shows download and upload speeds for the whole phone.
 - Keeps the status-bar meter on whenever NetSpeed is enabled; set its 1–10 second download/upload refresh interval (2 seconds by default) in Settings → Network refresh.
 - Lets you adjust the meter position, refresh interval, text size, and text colour.
-- Pauses while the screen is off to help save battery.
+- Shows a live graph on Home, in bits (Kb, Mb) or bytes (KB, MB).
+- Saves battery by itself: it checks less often while the network is quiet or Battery Saver is on, and pauses while the screen is off or an app is full screen.
+- Learns on your phone how much data normally flows while the screen is off and points out unusual use. Nothing is sent anywhere.
 - Supports light and dark themes.
 - Includes an in-app updater.
 
@@ -20,12 +22,11 @@ NetSpeed is a free, open-source Android app that displays live download and uplo
 1. [Download the latest APK](https://github.com/N2K02/NetSpeed/releases/latest).
 2. Install the APK. If prompted, allow your browser to install unknown apps.
 3. Open NetSpeed, grant **Display over other apps** permission, and adjust the meter position if needed.
-4. Enable NetSpeed and adjust its position in the app.
-5. If your phone stops the overlay in the background, set NetSpeed's battery usage to **Unrestricted** in system settings.
+4. If your phone stops the overlay in the background, set NetSpeed's battery usage to **Unrestricted** in system settings.
 
 ## Update the app
 
-Open **Updates** from the app menu to check for and install a newer release. Android may ask you to allow NetSpeed to install updates the first time. Review the installer prompt to complete the update.
+Open **Settings → About & updates** to check for and install a newer release. Android may ask you to allow NetSpeed to install updates the first time. Review the installer prompt to complete the update.
 
 ## Build from source
 

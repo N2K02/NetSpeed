@@ -1,0 +1,13 @@
+{
+  "package": "com.netspeed.app",
+  "setup": ["appops set com.netspeed.app SYSTEM_ALERT_WINDOW allow"],
+  "pages": [
+    {"name": "Home", "tap": ["Home"], "expect": ["Download", "Recent peak", "Data since your phone started"]},
+    {"name": "Settings", "tap": ["Settings"], "expect": ["Network refresh"]},
+    {"name": "Network refresh", "tap": ["Network refresh"], "expect": ["Save battery automatically"], "back": 1},
+    {"name": "Overlay position", "tap": ["Overlay position"], "expect": ["Reset position"], "back": 1},
+    {"name": "Appearance", "tap": ["Appearance", "Bytes (MB)"], "expect": ["Text colour"], "back": 1},
+    {"name": "Startup", "tap": ["Startup"], "expect": ["Start on boot"], "back": 1},
+    {"name": "Updates", "tap": ["About & updates"], "back": 1}
+  ]
+}

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -24,8 +25,7 @@ import android.widget.TextView
  *
  * Android doesn't let normal apps add text to the real status bar, so this is a
  * transparent overlay window lined up exactly with it. The status bar's own
- * icons and touches stay on top. A visible overlay also keeps the app alive in
- * the background on its own, so no foreground service / notification is needed.
+ * icons and touches stay on top. SpeedService keeps it alive in the background.
  * When an app hides the status bar (videos, games), the meter hides too.
  */
 @SuppressLint("StaticFieldLeak") // only ever holds the application context
@@ -45,6 +45,14 @@ object SpeedOverlay {
     var lastUp: String = "0 Kb"
         private set
     var listener: ((down: String, up: String) -> Unit)? = null
+    /** Called after every reading, for the graph on Home. */
+    var onReading: (() -> Unit)? = null
+    internal val history = SpeedHistory()
+
+    private val refresh = AdaptiveRefresh()
+    private var powerManager: PowerManager? = null
+    private var offSince = 0L
+    private var offCounter: SpeedMeter.Counter? = null
 
     val isRunning get() = view != null
 
@@ -56,10 +64,23 @@ object SpeedOverlay {
             val ctx = app ?: return
             val m = meter ?: return
             val r = m.sample()
-            show(SpeedMeter.format(r.downBps), SpeedMeter.format(r.upBps))
             placeIfScreenChanged()
+            if (r == null) {
+                // Only a starting point so far: keep the last text and measure again soon.
+                handler.postDelayed(this, FIRST_READING_MS)
+                return
+            }
+            val bytes = Prefs.byteUnits(ctx)
+            history.add(r.downBps, r.upBps)
+            show(SpeedMeter.format(r.downBps, bytes), SpeedMeter.format(r.upBps, bytes))
+            onReading?.invoke()
             if (screenOn && statusBarVisible)
-                handler.postDelayed(this, Prefs.intervalSec(ctx) * 1000L)
+                handler.postDelayed(this, refresh.nextDelayMs(
+                    chosenMs = Prefs.intervalSec(ctx) * 1000L,
+                    bitsPerSecond = r.downBps + r.upBps,
+                    batterySaver = powerManager?.isPowerSaveMode == true,
+                    automatic = Prefs.automaticRefresh(ctx),
+                ))
         }
     }
 
@@ -70,15 +91,32 @@ object SpeedOverlay {
                 Intent.ACTION_SCREEN_OFF -> {
                     screenOn = false
                     handler.removeCallbacks(tick)
+                    offSince = SystemClock.elapsedRealtime()
+                    offCounter = meter?.counter()
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     screenOn = true
+                    learnScreenOff(c)
+                    refresh.reset()
                     meter?.reset()
                     handler.removeCallbacks(tick)
                     if (statusBarVisible) handler.post(tick)
                 }
             }
         }
+    }
+
+    /** Compares the finished screen-off stretch with the usual ones, then learns from it. */
+    private fun learnScreenOff(ctx: Context) {
+        val before = offCounter ?: return
+        offCounter = null
+        val duration = SystemClock.elapsedRealtime() - offSince
+        val used = meter?.counter()?.usedSince(before) ?: return
+        if (!ScreenOffModel.counts(duration, used)) return
+        val model = Prefs.screenOffModel(ctx)
+        val unusual = model.isUnusual(duration, used)
+        Prefs.saveScreenOff(ctx, model.learn(duration, used), ScreenOffPeriod(duration, used, unusual))
+        AppLog.add("INSIGHT", if (unusual) "SCREEN_OFF_USE_UNUSUAL" else "SCREEN_OFF_USE_NORMAL")
     }
 
     /** Shows the meter. Returns false if "display over other apps" isn't allowed yet. */
@@ -91,7 +129,9 @@ object SpeedOverlay {
         meter = SpeedMeter(ctx)
         // Initialize the state before adding the view, since insets callbacks
         // can fire as soon as WindowManager attaches it.
-        screenOn = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        powerManager = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        screenOn = powerManager?.isInteractive != false
+        refresh.reset()
         statusBarVisible = true
         val windowManager = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         wm = windowManager
@@ -157,6 +197,8 @@ object SpeedOverlay {
         view = null
         params = null
         meter = null
+        powerManager = null
+        offCounter = null
         wm = null
         app = null
         placedForWidth = 0
@@ -170,6 +212,7 @@ object SpeedOverlay {
         val v = view ?: return
         val p = params ?: return
         runCatching { wm?.updateViewLayout(v, p) }
+        refresh.reset()
         if (screenOn && statusBarVisible) {
             handler.removeCallbacks(tick)
             handler.post(tick)
@@ -177,6 +220,7 @@ object SpeedOverlay {
     }
 
     private var placedForWidth = 0
+    private const val FIRST_READING_MS = 1_000L
 
     private fun applyStyle() {
         val ctx = app ?: return
@@ -224,6 +268,7 @@ object SpeedOverlay {
         v.visibility = if (visible) View.VISIBLE else View.INVISIBLE
         handler.removeCallbacks(tick)
         meter?.reset() // ignore the hidden interval when the meter becomes visible
+        refresh.reset()
         if (visible && screenOn) handler.post(tick)
     }
 
