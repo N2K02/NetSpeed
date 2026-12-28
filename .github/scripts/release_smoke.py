@@ -163,6 +163,9 @@ def check_tile(tile):
 
 adb("wait-for-device")
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
+# The emulator's own launcher sometimes stops responding, and its dialog would cover the app.
+# This app's crashes and freezes are still found, in the log (assert_healthy).
+shell("settings put global hide_error_dialogs 1")
 adb("logcat", "-c", check=False)
 
 if OLD_APK != "-":
