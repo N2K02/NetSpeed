@@ -96,6 +96,58 @@ def install(apk, *flags):
     adb("install", "--no-streaming", *flags, apk, timeout=300)
 
 
+def assert_vibrates(label):
+    """A tap reaches the phone's vibrator, through the shared theme."""
+    def seen():
+        return shell("dumpsys vibrator_manager", check=False).count(PACKAGE)
+    before = seen()
+    tap(label)
+    if seen() <= before:
+        print(shell("dumpsys vibrator_manager", check=False)[:6000])
+        raise SystemExit(f"tapping '{label}' did not vibrate")
+    print(f"ok: tapping '{label}' vibrates")
+
+
+def service_running(name):
+    return f".{name}" in shell(f"dumpsys activity services {PACKAGE}/.{name}", check=False)
+
+
+def expect_service(name, wanted, step):
+    for _ in range(10):
+        if service_running(name) == wanted:
+            print(f"ok: {step}")
+            return
+        time.sleep(1)
+    print(shell(f"dumpsys activity services {PACKAGE}", check=False)[:4000])
+    print(adb("logcat", "-d", "-t", "200", check=False))
+    raise SystemExit(f"{step}: the service is {'not ' if wanted else 'still '}running")
+
+
+def check_tile(tile):
+    """Off and on from Quick Settings, also when Android has ended the app in between."""
+    def click():
+        shell("cmd statusbar expand-settings")
+        time.sleep(2)
+        shell(f"cmd statusbar click-tile {tile['component']}")
+        time.sleep(2)
+        screenshot("80-tile")
+        shell("cmd statusbar collapse")
+        time.sleep(1)
+    shell("input keyevent HOME")
+    shell(f"cmd statusbar add-tile {tile['component']}")
+    time.sleep(3)
+    expect_service(tile["service"], True, "running before the tile is used")
+    click()
+    expect_service(tile["service"], False, "the tile turns it off")
+    shell(f"am kill {PACKAGE}")
+    time.sleep(3)
+    click()
+    expect_service(tile["service"], True, "the tile turns it on again")
+    time.sleep(3)
+    expect_service(tile["service"], True, "it stays on")
+    assert_healthy("tile")
+
+
 adb("wait-for-device")
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
 adb("logcat", "-c", check=False)
@@ -117,6 +169,12 @@ adb("logcat", "-c", check=False)
 launch()
 assert_healthy("release build starts after the update")
 screenshot("01-start")
+
+if "touch" in CONFIG:
+    assert_vibrates(CONFIG["touch"])
+if "tile" in CONFIG:
+    check_tile(CONFIG["tile"])
+    launch()
 
 for number, path in enumerate(CONFIG["pages"], start=2):
     for label in path["tap"]:
