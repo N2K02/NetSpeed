@@ -2,6 +2,7 @@ package com.netspeed.app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ToggleOn
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -57,6 +59,7 @@ import androidx.compose.material3.Text
 import dev.n2k02.updater.hasPendingUpdate
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,6 +69,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Settings screen (Material 3 Expressive, Compose). The meter itself runs on its own. */
 class MainActivity : ComponentActivity() {
@@ -92,6 +98,9 @@ class MainActivity : ComponentActivity() {
     private var totalBytes by mutableStateOf<Long?>(null)
     private var screenOff by mutableStateOf<ScreenOffPeriod?>(null)
     private var startOnBoot by mutableStateOf(true)
+    private var inFront by mutableStateOf(false)
+    private var dataAllowed by mutableStateOf(false)
+    private var dataUse by mutableStateOf<DataUseSummary?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -133,11 +142,13 @@ class MainActivity : ComponentActivity() {
         SpeedOverlay.listener = { d, u -> runOnUiThread { down = d; up = u } }
         SpeedOverlay.onReading = { readings = SpeedOverlay.history.snapshot() }
         refresh()
+        inFront = true
     }
 
     override fun onPause() {
         SpeedOverlay.listener = null
         SpeedOverlay.onReading = null
+        inFront = false
         super.onPause()
     }
 
@@ -159,6 +170,7 @@ class MainActivity : ComponentActivity() {
         readings = SpeedOverlay.history.snapshot()
         totalBytes = SpeedMeter(this).totalBytes()
         screenOff = Prefs.lastScreenOff(this)
+        dataAllowed = DataUsage(this).allowed()
         batteryOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
     }
 
@@ -178,6 +190,11 @@ class MainActivity : ComponentActivity() {
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
             )
         }
+    }
+
+    private fun openUsageAccess() {
+        runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName"))) }
+            .recoverCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
     }
 
     private fun openDataUsage() {
@@ -391,6 +408,14 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.clickable { showingStartup = true; showingSettings = false },
                         )
                     }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) item {
+                        androidx.compose.material3.ListItem(
+                            headlineContent = { Text("Quick Settings tile") },
+                            supportingContent = { Text("Add a tile that turns the meter on or off") },
+                            leadingContent = { Icon(Icons.Rounded.ToggleOn, contentDescription = null) },
+                            modifier = Modifier.clickable { MeterTileService.requestAdd(this@MainActivity) },
+                        )
+                    }
                     item {
                         Text(
                             "App information",
@@ -430,6 +455,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    item { DataUseCard() }
                     if (totalBytes != null || screenOff != null) item { DataCard() }
                 }
             }
@@ -463,6 +489,44 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(6.dp))
             LabelWithValue("Recent peak", peakText)
         }
+    }
+
+    /** Today and this month. Read again while Home is open, never in the background. */
+    @Composable
+    private fun DataUseCard() {
+        if (!dataAllowed) {
+            ActionCard(
+                title = "Data used today and this month",
+                text = "Android keeps these totals. Allow usage access so NetSpeed can show them here. Nothing leaves your phone.",
+                onClick = ::openUsageAccess,
+            )
+            return
+        }
+        LaunchedEffect(inFront) {
+            while (inFront) {
+                withContext(Dispatchers.IO) { DataUsage(this@MainActivity).read() }?.let { dataUse = it }
+                delay(DATA_REFRESH_MS)
+            }
+        }
+        SettingCard {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DataPeriod("Used today", dataUse?.today, Modifier.weight(1f))
+                DataPeriod("Used this month", dataUse?.month, Modifier.weight(1f))
+            }
+        }
+    }
+
+    @Composable
+    private fun DataPeriod(label: String, use: DataUse?, modifier: Modifier) = Column(modifier) {
+        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Text(
+            use?.let { DataText.bytes(it.total) } ?: "–",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text("Wi-Fi ${use?.let { DataText.bytes(it.wifi) } ?: "–"}", style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Text("Mobile ${use?.let { DataText.bytes(it.mobile) } ?: "–"}", style = MaterialTheme.typography.bodyMedium, color = quiet)
     }
 
     /** What the counters say, and whether the last screen-off stretch was out of the ordinary. */
@@ -655,5 +719,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val H_MIN = 0f
         const val PAGE_KEY = "page"
+        const val DATA_REFRESH_MS = 30_000L
     }
 }
