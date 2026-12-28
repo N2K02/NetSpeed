@@ -62,8 +62,25 @@ def nodes():
     return []
 
 
+def center(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
 def find(label):
-    matches = [n for n in nodes() if label in (n.get("text"), n.get("content-desc"))]
+    seen = nodes()
+    # On a slow runner the emulator's own launcher may stop responding, and its dialog covers the
+    # app. Close it and look again. A freeze of this app still fails: assert_healthy reads the log.
+    blocked = next((n for n in seen if (n.get("text") or "").endswith("isn't responding")), None)
+    if blocked is not None:
+        print(f"note: closing '{blocked.get('text')}'")
+        for button in seen:
+            if button.get("text") == "Close app":
+                shell("input tap {} {}".format(*center(button)))
+        time.sleep(3)
+        launch()
+        return None
+    matches = [n for n in seen if label in (n.get("text"), n.get("content-desc"))]
     # The bottom bar and the header can share a word; the last match is the one in the bar.
     return matches[-1] if matches else None
 
@@ -95,8 +112,7 @@ def wait_for_match(pattern):
 
 
 def tap(label):
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", wait_for(label, scroll=True).get("bounds")))
-    shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    shell("input tap {} {}".format(*center(wait_for(label, scroll=True))))
     time.sleep(2)
 
 
@@ -163,9 +179,6 @@ def check_tile(tile):
 
 adb("wait-for-device")
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
-# The emulator's own launcher sometimes stops responding, and its dialog would cover the app.
-# This app's crashes and freezes are still found, in the log (assert_healthy).
-shell("settings put global hide_error_dialogs 1")
 adb("logcat", "-c", check=False)
 
 if OLD_APK != "-":
