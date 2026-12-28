@@ -41,7 +41,9 @@ jobs:
             -alias test -keyalg RSA -validity 30 -dname "CN=meter check"
           BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
           sign() { "$BT/apksigner" sign --ks "$work/test.jks" --ks-pass pass:throwaway --out "$2" "$1"; }
-          for tag in v7.0 v7.1 v7.2; do
+          # Older APKs are removed by the daily storage maintenance.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.prerelease or .draft|not)|.tag_name][:2][]')
+          for tag in $tags; do
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --output "$work/$tag.apk"
             sign "$work/$tag.apk" "$work/old/$tag.apk"
           done
