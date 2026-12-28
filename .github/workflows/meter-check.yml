@@ -1,0 +1,85 @@
+name: Meter check
+# Looks at the pixels of an Android 17 emulator: the speed has to show, hide in full screen and
+# come back. A running service alone doesn't prove that. No signing secrets, nothing published.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  meter:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build the minified release APK and the full-screen helper
+        env:
+          N2K02_PACKAGES_TOKEN: ${{ secrets.N2K02_PACKAGES_TOKEN }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease :probe:assembleDebug -PwithProbe -PappVersion=9.9 -PappVersionCode=900000000
+      - name: Give the old and the new APK one throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/meter"; mkdir -p "$work/old"
+          keytool -genkeypair -keystore "$work/test.jks" -storepass throwaway -keypass throwaway \
+            -alias test -keyalg RSA -validity 30 -dname "CN=meter check"
+          BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
+          sign() { "$BT/apksigner" sign --ks "$work/test.jks" --ks-pass pass:throwaway --out "$2" "$1"; }
+          # Older APKs are removed by the daily storage maintenance.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.prerelease or .draft|not)|.tag_name][:2][]')
+          for tag in $tags; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --output "$work/$tag.apk"
+            sign "$work/$tag.apk" "$work/old/$tag.apk"
+          done
+          sign app/build/outputs/apk/release/app-release-unsigned.apk "$work/new.apk"
+      - name: Start an Android 17 emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"; TOOLS="$SDK/cmdline-tools/latest/bin"
+          yes | "$TOOLS/sdkmanager" --licenses >/dev/null || true
+          IMAGE=$("$TOOLS/sdkmanager" --list 2>/dev/null | grep -oE 'system-images;android-37[^;|]*;google_apis;x86_64' | sort -V | tail -1)
+          IMAGE=${IMAGE:-system-images;android-36;google_apis;x86_64}
+          echo "Using $IMAGE"
+          yes | "$TOOLS/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$TOOLS/avdmanager" create avd -n check -k "$IMAGE" -d pixel_7
+          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/check.avd/config.ini"
+          echo 'disk.dataPartition.size=4G' >> "$ANDROID_AVD_HOME/check.avd/config.ini"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          nohup "$SDK/emulator/emulator" -avd check -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          ready=0; missing=0
+          for _ in $(seq 200); do
+            if pgrep -f 'avd check' >/dev/null; then missing=0; else missing=$((missing + 1)); fi
+            if [ $missing -ge 3 ]; then echo "::error::The emulator stopped"; break; fi
+            if [ "$(timeout 10 "$SDK/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 3
+          done
+          if [ $ready = 0 ]; then tail -60 "$RUNNER_TEMP/emulator.log"; df -h "$HOME"; exit 1; fi
+          "$SDK/platform-tools/adb" shell "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; input keyevent 82"
+      - name: Look at the meter
+        run: python3 .github/scripts/meter_check.py "$RUNNER_TEMP/meter/new.apk" probe/build/outputs/apk/debug/probe-debug.apk "$RUNNER_TEMP/meter/screens" "$RUNNER_TEMP"/meter/old/*.apk
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: meter-check-screens
+          path: ${{ runner.temp }}/meter/screens/*.png
+          retention-days: 7
