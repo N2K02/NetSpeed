@@ -81,6 +81,19 @@ def wait_for(label, scroll=False):
     raise SystemExit(f"'{label}' is not on the screen. Visible: {seen}")
 
 
+def wait_for_match(pattern):
+    """Real numbers, not only the labels around them."""
+    for _ in range(12):
+        texts = [n.get("text") or "" for n in nodes()]
+        found = [t for t in texts if re.fullmatch(pattern, t)]
+        if found:
+            print(f"ok: shows {found}")
+            return
+        time.sleep(3)
+    screenshot("missing")
+    raise SystemExit(f"nothing on the screen matches {pattern!r}. Visible: {sorted(set(texts))}")
+
+
 def tap(label):
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", wait_for(label, scroll=True).get("bounds")))
     shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
@@ -181,6 +194,8 @@ for number, path in enumerate(CONFIG["pages"], start=2):
         tap(label)
     for label in path.get("expect", []):
         wait_for(label, scroll=True)
+    if "someMatch" in path:
+        wait_for_match(path["someMatch"])
     screenshot(f"{number:02d}-{re.sub('[^a-z0-9]+', '-', path['name'].lower())}")
     assert_healthy(path["name"])
     for _ in range(path.get("back", 0)):

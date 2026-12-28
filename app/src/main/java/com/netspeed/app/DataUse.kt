@@ -35,12 +35,12 @@ internal object DataPeriods {
 internal class DataUsage(context: Context) {
     private val app = context.applicationContext
 
+    @Suppress("DEPRECATION") // Both ways to ask are deprecated; Android offers no newer one.
     fun allowed(): Boolean {
         val ops = app.getSystemService(AppOpsManager::class.java)
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName)
         } else {
-            @Suppress("DEPRECATION")
             ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName)
         }
         return mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT &&
