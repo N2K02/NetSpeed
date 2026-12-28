@@ -3,9 +3,10 @@
 
 meter_check.py NEW_APK PROBE_APK OUT_DIR OLD_APK...
 
-Every old version is opened, taken through full screen (reported only, since old versions are what
-they are) and updated in place to the new one, which must show its meter without being opened.
-Then the new version has to pass every way in and out of full screen. Throwaway emulator only.
+The newest old version goes through every way in and out of full screen first. That is only
+reported, to show what the new version changes. Every old version is then updated in place to the
+new one, which must show its meter without being opened and pass the same steps.
+Throwaway emulator only.
 """
 from collections import Counter
 from pathlib import Path
@@ -103,10 +104,30 @@ def fail(step):
     raise SystemExit(f"FAILED: {step}")
 
 
+def window_state():
+    """What Android knows about the meter's window."""
+    for block in re.split(r"\n\s*Window #\d+ ", shell("dumpsys window windows")):
+        if re.match(r"Window\{\w+ u0 " + re.escape(PACKAGE) + r"\}", block):
+            return " ".join(re.findall(
+                r"(?:mViewVisibility|mHasSurface|isVisible|isOnScreen|mPolicyVisibility\w*|mForceHide\w*|mHidden\w*|frame)=\S+",
+                block))
+    return "no window"
+
+
+report_only = False
+problems = []
+
+
 def expect(step, band, wanted, seconds=12):
-    if not drawn(band, wanted, seconds):
+    if drawn(band, wanted, seconds):
+        print(f"ok: {step}", flush=True)
+    elif report_only:
+        problems.append(step)
+        inks = [look(band)[1] for _ in range(8)]
+        print(f"note: NOT ok: {step}; other pixels over time {inks}; {window_state()}", flush=True)
+        picture("old-" + re.sub("[^a-z0-9]+", "-", step.lower()))
+    else:
         fail(step)
-    print(f"ok: {step}", flush=True)
 
 
 def find_band():
@@ -134,29 +155,121 @@ def no_crash():
         fail("NetSpeed crashed")
 
 
+PIN = "1234"
+
+
+def lock_and_unlock():
+    """The real lock screen with a PIN, as on a phone in use."""
+    shell("input keyevent SLEEP")
+    time.sleep(4)
+    shell("input keyevent WAKEUP")
+    time.sleep(2)
+    shell("wm dismiss-keyguard")
+    time.sleep(2)
+    shell(f"input text {PIN}")
+    shell("input keyevent ENTER")
+    time.sleep(3)
+
+
+def use_everything(band):
+    probe(full=False)
+    expect("shows over a normal app", band, True)
+    for number in (1, 2, 3):
+        probe(full=True)
+        expect(f"round {number}: hidden in full screen", band, False)
+        if number == 1 and not report_only:
+            picture("full-screen")
+            shell(f"input tap {(band[0] + band[2]) // 2} {(band[1] + band[3]) // 2}")
+            time.sleep(1)
+            if not close(look(band)[0] or GREEN, BLUE):
+                fail("a tap where the hidden meter is reaches the full-screen app")
+            print("ok: a tap where the hidden meter is reaches the full-screen app")
+        probe(full=False)
+        expect(f"round {number}: back after full screen", band, True)
+
+    probe(full=True)
+    expect("hidden before going Home", band, False)
+    shell("input keyevent HOME")
+    time.sleep(2)
+    probe(full=False)
+    expect("back after leaving full screen with Home", band, True)
+
+    probe(full=True)
+    shell("settings put system user_rotation 1")
+    time.sleep(3)
+    shell("settings put system user_rotation 0")
+    time.sleep(3)
+    expect("hidden after a full-screen video was turned sideways", band, False)
+    probe(full=False)
+    expect("back after a full-screen video was turned sideways", band, True)
+
+    shell("input keyevent SLEEP")
+    time.sleep(4)
+    shell("input keyevent WAKEUP; wm dismiss-keyguard")
+    probe(full=False)
+    expect("back after the screen was off", band, True)
+
+    probe(full=True)
+    shell("input keyevent SLEEP")
+    time.sleep(4)
+    shell("input keyevent WAKEUP; wm dismiss-keyguard")
+    time.sleep(2)
+    expect("hidden in full screen after the screen was off", band, False)
+    probe(full=False)
+    expect("back after full screen and screen off", band, True)
+
+    shell(f"locksettings set-disabled false; locksettings set-pin {PIN}")
+    lock_and_unlock()
+    probe(full=False)
+    expect("back after the lock screen", band, True)
+    probe(full=True)
+    lock_and_unlock()
+    expect("hidden in full screen after the lock screen", band, False)
+    probe(full=False)
+    expect("back after full screen and the lock screen", band, True)
+    probe(full=True)
+    lock_and_unlock()
+    shell("input keyevent HOME")
+    time.sleep(1)
+    probe(full=False)
+    expect("back after full screen, the lock screen and Home", band, True)
+    shell(f"locksettings clear --old {PIN}; locksettings set-disabled true")
+
+    probe(full=True)
+    pid = shell(f"pidof {PACKAGE}").strip()
+    shell(f"kill -9 {pid}")
+    time.sleep(8)
+    probe(full=False)
+    expect("back after Android ended the app in full screen", band, True, 40)
+    if shell(f"pidof {PACKAGE}", check=False).strip() in ("", pid):
+        fail("the app was not restarted")
+    no_crash()
+
+
 adb("wait-for-device")
 print("Android", shell("getprop ro.build.version.release").strip(), "API", shell("getprop ro.build.version.sdk").strip())
+adb("root", check=False)
+time.sleep(3)
+adb("wait-for-device")
 shell("settings put secure immersive_mode_confirmations confirmed; settings put system accelerometer_rotation 0; "
-      "settings put system user_rotation 0; svc power stayon false; settings put system screen_off_timeout 1800000; "
+      "settings put system user_rotation 0; settings put system screen_off_timeout 1800000; "
       "locksettings set-disabled true", check=False)
 adb("install", "--no-streaming", "-r", PROBE_APK)
 adb("logcat", "-b", "all", "-c", check=False)
 
-for apk in OLD:
+for number, apk in enumerate(sorted(OLD, reverse=True)):
     name = Path(apk).stem
     adb("uninstall", PACKAGE, check=False)
     adb("install", "--no-streaming", apk)
     allow()
     open_app()
     probe(full=False)
-    band = find_band()
-    before = drawn(band, True)
-    probe(full=True)
-    hidden = drawn(band, False)
-    probe(full=False)
-    after = drawn(band, True)
-    print(f"note: {name}: shows {before}, hides in full screen {hidden}, comes back {after}", flush=True)
-    picture(f"{name}-after-full-screen")
+    if number == 0:
+        print(f"note: {name}, reported only")
+        report_only = True
+        use_everything(find_band())
+        report_only = False
+        print(f"note: {name} has {len(problems)} problems: {problems}")
     adb("install", "--no-streaming", "-r", NEW)
     time.sleep(3)
     probe(full=False)
@@ -167,63 +280,7 @@ if not OLD:
     allow()
     open_app()
     probe(full=False)
-band = find_band()
-expect("the meter shows over a normal app", band, True)
-picture("normal")
-
-for round_number in (1, 2, 3):
-    probe(full=True)
-    expect(f"round {round_number}: hidden in full screen", band, False)
-    if round_number == 1:
-        picture("full-screen")
-        shell(f"input tap {(band[0] + band[2]) // 2} {(band[1] + band[3]) // 2}")
-        time.sleep(1)
-        if not close(look(band)[0] or GREEN, BLUE):
-            fail("a tap where the hidden meter is reaches the full-screen app")
-        print("ok: a tap where the hidden meter is reaches the full-screen app")
-    probe(full=False)
-    expect(f"round {round_number}: back after full screen", band, True)
-
-probe(full=True)
-expect("hidden before going Home", band, False)
-shell("input keyevent HOME")
-time.sleep(2)
-probe(full=False)
-expect("back after leaving full screen with Home", band, True)
-
-probe(full=True)
-expect("hidden before the screen turns off", band, False)
-shell("input keyevent SLEEP")
-time.sleep(4)
-shell("input keyevent WAKEUP; wm dismiss-keyguard")
-time.sleep(2)
-expect("still hidden in full screen after the screen was off", band, False)
-probe(full=False)
-expect("back after full screen and screen off", band, True)
-
-shell("input keyevent SLEEP")
-time.sleep(4)
-shell("input keyevent WAKEUP; wm dismiss-keyguard")
-probe(full=False)
-expect("back after the screen was off", band, True)
-
-probe(full=True)
-shell("settings put system user_rotation 1")
-time.sleep(3)
-shell("settings put system user_rotation 0")
-time.sleep(3)
-probe(full=False)
-expect("back after a full-screen video was turned sideways", band, True, 20)
-no_crash()
-
-pid = shell(f"pidof {PACKAGE}").strip()
-adb("root", check=False)
-time.sleep(3)
-adb("wait-for-device")
-shell(f"kill -9 {pid}")
-time.sleep(2)
-expect("back after Android ended the app", band, True, 60)
-if shell(f"pidof {PACKAGE}").strip() == pid:
-    fail("the app was not restarted")
-no_crash()
+print("note: the new version, every step has to pass")
+use_everything(find_band())
+picture("end")
 print("Meter check passed")
