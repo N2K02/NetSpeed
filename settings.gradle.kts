@@ -31,3 +31,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "NetSpeed"
 include(":app")
+// Emulator tests only: a tiny app that enters and leaves full screen under the meter.
+if (providers.gradleProperty("withProbe").isPresent) include(":probe")

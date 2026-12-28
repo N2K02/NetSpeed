@@ -17,8 +17,8 @@ class NetSpeedOverlayLifecycleTest {
         assertTrue(overlay.contains("handler.removeCallbacks(tick)"))
         assertTrue(overlay.contains("Intent.ACTION_SCREEN_OFF ->"))
         assertTrue(overlay.contains("Intent.ACTION_SCREEN_ON ->"))
-        assertTrue(overlay.contains("setStatusBarVisible(v, insets.isVisible"))
-        assertTrue(overlay.contains("setStatusBarVisible(v, flags and View.SYSTEM_UI_FLAG_FULLSCREEN == 0)"))
+        assertTrue(overlay.contains("setStatusBarVisible(insets.isVisible"))
+        assertTrue(overlay.contains("setStatusBarVisible(flags and View.SYSTEM_UI_FLAG_FULLSCREEN == 0)"))
         assertTrue(overlay.contains("meter?.reset()"))
     }
 

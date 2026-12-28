@@ -97,6 +97,7 @@ object SpeedOverlay {
                 Intent.ACTION_SCREEN_ON -> {
                     screenOn = true
                     learnScreenOff(c)
+                    readStatusBar()
                     refresh.reset()
                     meter?.reset()
                     handler.removeCallbacks(tick)
@@ -123,7 +124,11 @@ object SpeedOverlay {
     fun start(context: Context): Boolean {
         val ctx = context.applicationContext
         if (!Settings.canDrawOverlays(ctx)) return false
-        if (view != null) return true
+        if (view != null) {
+            // Opening NetSpeed again also puts right a meter that missed the status bar's return.
+            readStatusBar()
+            return true
+        }
 
         app = ctx
         meter = SpeedMeter(ctx)
@@ -208,10 +213,10 @@ object SpeedOverlay {
 
     /** Re-applies position / size / colour after a settings change, and refreshes now. */
     fun applySettings() {
+        if (view == null) return
+        readStatusBar()
         applyStyle()
-        val v = view ?: return
-        val p = params ?: return
-        runCatching { wm?.updateViewLayout(v, p) }
+        updateWindow()
         refresh.reset()
         if (screenOn && statusBarVisible) {
             handler.removeCallbacks(tick)
@@ -244,6 +249,10 @@ object SpeedOverlay {
         val ctx = app ?: return
         if (ctx.resources.displayMetrics.widthPixels == placedForWidth) return
         applyStyle()
+        updateWindow()
+    }
+
+    private fun updateWindow() {
         val v = view ?: return
         val p = params ?: return
         runCatching { wm?.updateViewLayout(v, p) }
@@ -261,27 +270,42 @@ object SpeedOverlay {
         listener?.invoke(down, up)
     }
 
-    /** Pause traffic polling in immersive fullscreen, resume on status-bar return. */
-    private fun setStatusBarVisible(v: TextView, visible: Boolean) {
+    /**
+     * Pause traffic polling in immersive fullscreen, resume on status-bar return.
+     *
+     * The window turns fully transparent instead of invisible. Android tells only windows that
+     * still have a surface that the status bar is back, and an invisible window has none, so it
+     * stayed hidden for good. At opacity 0 it also lets touches through to the app below.
+     */
+    private fun setStatusBarVisible(visible: Boolean) {
         if (statusBarVisible == visible) return
         statusBarVisible = visible
-        v.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        params?.alpha = MeterVisibility.windowAlpha(visible)
+        // Not from inside the insets callback: the window is being laid out there.
+        handler.post { updateWindow() }
         handler.removeCallbacks(tick)
         meter?.reset() // ignore the hidden interval when the meter becomes visible
         refresh.reset()
         if (visible && screenOn) handler.post(tick)
     }
 
+    /** Reads the current state again, so one missed callback can't keep the meter hidden. */
+    private fun readStatusBar() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val insets = view?.rootWindowInsets
+        setStatusBarVisible(MeterVisibility.statusBarVisible(insets?.isVisible(WindowInsets.Type.statusBars())))
+    }
+
     @Suppress("DEPRECATION")
     private fun watchStatusBar(v: TextView) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             v.setOnApplyWindowInsetsListener { _, insets ->
-                setStatusBarVisible(v, insets.isVisible(WindowInsets.Type.statusBars()))
+                setStatusBarVisible(insets.isVisible(WindowInsets.Type.statusBars()))
                 insets
             }
         } else {
             v.setOnSystemUiVisibilityChangeListener { flags ->
-                setStatusBarVisible(v, flags and View.SYSTEM_UI_FLAG_FULLSCREEN == 0)
+                setStatusBarVisible(flags and View.SYSTEM_UI_FLAG_FULLSCREEN == 0)
             }
         }
     }
