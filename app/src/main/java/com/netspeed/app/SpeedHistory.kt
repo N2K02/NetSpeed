@@ -34,6 +34,15 @@ internal object DataText {
         else -> "${(value / 100_000_000.0).roundToInt() / 10.0} GB"
     }
 
+    const val UNAVAILABLE = "Unavailable"
+
+    /** A dash until the first reading, then the total, or a plain word when Android can't tell. */
+    fun total(read: Boolean, value: Long?): String = when {
+        !read -> "–"
+        value == null -> UNAVAILABLE
+        else -> bytes(value)
+    }
+
     /** "45 min", "3 h 5 min". */
     fun duration(ms: Long): String {
         val minutes = (ms / 60_000L).coerceAtLeast(0L)

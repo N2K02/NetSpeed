@@ -169,6 +169,8 @@ class MainActivity : ComponentActivity() {
         up = SpeedOverlay.lastUp
         readings = SpeedOverlay.history.snapshot()
         totalBytes = SpeedMeter(this).totalBytes()
+        // Back the next day: show nothing until the new day's totals are read.
+        if (dataUse?.isFor(java.time.ZonedDateTime.now()) == false) dataUse = null
         screenOff = Prefs.lastScreenOff(this)
         dataAllowed = DataUsage(this).allowed()
         batteryOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
@@ -504,7 +506,8 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(inFront) {
             while (inFront) {
-                withContext(Dispatchers.IO) { DataUsage(this@MainActivity).read() }?.let { dataUse = it }
+                // Always replaced, also by "unavailable": an old total would pass for the current one.
+                dataUse = withContext(Dispatchers.IO) { DataUsage(this@MainActivity).read() }
                 delay(DATA_REFRESH_MS)
             }
         }
@@ -521,12 +524,13 @@ class MainActivity : ComponentActivity() {
         val quiet = MaterialTheme.colorScheme.onSurfaceVariant
         Text(label, style = MaterialTheme.typography.labelLarge)
         Text(
-            use?.let { DataText.bytes(it.total) } ?: "–",
-            style = MaterialTheme.typography.headlineMedium,
+            DataText.total(use != null, use?.total),
+            style = if (use != null && use.total == null) MaterialTheme.typography.titleLarge
+                else MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.primary,
         )
-        Text("Wi-Fi ${use?.let { DataText.bytes(it.wifi) } ?: "–"}", style = MaterialTheme.typography.bodyMedium, color = quiet)
-        Text("Mobile ${use?.let { DataText.bytes(it.mobile) } ?: "–"}", style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Text("Wi-Fi ${DataText.total(use != null, use?.wifi)}", style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Text("Mobile ${DataText.total(use != null, use?.mobile)}", style = MaterialTheme.typography.bodyMedium, color = quiet)
     }
 
     /** What the counters say, and whether the last screen-off stretch was out of the ordinary. */

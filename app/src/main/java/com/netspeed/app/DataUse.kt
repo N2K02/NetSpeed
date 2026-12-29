@@ -10,12 +10,20 @@ import android.os.Build
 import android.os.Process
 import java.time.ZonedDateTime
 
-/** Bytes received and sent, per kind of network. */
-internal data class DataUse(val wifi: Long, val mobile: Long) {
-    val total get() = wifi + mobile
+/** Bytes received and sent, per kind of network. Null when Android could not tell. */
+internal data class DataUse(val wifi: Long?, val mobile: Long?) {
+    /** Only known when every part is: a sum without one of them would look like the whole. */
+    val total: Long? get() = if (wifi == null || mobile == null) null else wifi + mobile
 }
 
-internal data class DataUseSummary(val today: DataUse, val month: DataUse)
+/** [dayStart] and [monthStart] say which day and month the totals belong to. */
+internal data class DataUseSummary(
+    val today: DataUse, val month: DataUse, val dayStart: Long, val monthStart: Long,
+) {
+    /** False from midnight on: yesterday's totals must not stand under "Used today". */
+    fun isFor(now: ZonedDateTime): Boolean =
+        dayStart == DataPeriods.startOfToday(now) && monthStart == DataPeriods.startOfMonth(now)
+}
 
 /** Where today and this month begin on the phone's own calendar. */
 internal object DataPeriods {
@@ -47,10 +55,11 @@ internal class DataUsage(context: Context) {
             app.checkSelfPermission(Manifest.permission.PACKAGE_USAGE_STATS) == PackageManager.PERMISSION_GRANTED
     }
 
-    /** Null when Android can't tell. Reads the disk: keep it off the main thread. */
-    fun read(now: ZonedDateTime = ZonedDateTime.now()): DataUseSummary? {
+    /** Reads the disk: keep it off the main thread. */
+    fun read(now: ZonedDateTime = ZonedDateTime.now()): DataUseSummary {
         val end = now.toInstant().toEpochMilli()
-        return summary(DataPeriods.startOfToday(now), DataPeriods.startOfMonth(now)) { mobile, start ->
+        val hasMobile = app.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        return summary(DataPeriods.startOfToday(now), DataPeriods.startOfMonth(now), hasMobile) { mobile, start ->
             bytes(mobile, start, end)
         }
     }
@@ -63,14 +72,15 @@ internal class DataUsage(context: Context) {
     }.getOrNull()
 
     companion object {
-        /** A phone without a SIM slot has no mobile counter; that is zero, not a failure. */
-        fun summary(today: Long, month: Long, bytes: (mobile: Boolean, start: Long) -> Long?): DataUseSummary? {
-            fun use(start: Long): DataUse? {
-                val wifi = bytes(false, start)
-                val mobile = bytes(true, start)
-                return if (wifi == null && mobile == null) null else DataUse(wifi ?: 0L, mobile ?: 0L)
-            }
-            return DataUseSummary(use(today) ?: return null, use(month) ?: return null)
+        /**
+         * A counter that can't be read stays unknown. Only a tablet without mobile network has a
+         * mobile total of zero for sure.
+         */
+        fun summary(
+            today: Long, month: Long, hasMobile: Boolean, bytes: (mobile: Boolean, start: Long) -> Long?,
+        ): DataUseSummary {
+            fun use(start: Long) = DataUse(bytes(false, start), if (hasMobile) bytes(true, start) else 0L)
+            return DataUseSummary(use(today), use(month), today, month)
         }
     }
 }
