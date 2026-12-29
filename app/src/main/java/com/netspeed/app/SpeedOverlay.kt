@@ -71,13 +71,14 @@ object SpeedOverlay {
                 return
             }
             val bytes = Prefs.byteUnits(ctx)
-            history.add(r.downBps, r.upBps)
+            if (r.available) history.add(r.downBps, r.upBps)
             show(SpeedMeter.format(r.downBps, bytes), SpeedMeter.format(r.upBps, bytes))
             onReading?.invoke()
             if (screenOn && statusBarVisible)
                 handler.postDelayed(this, refresh.nextDelayMs(
                     chosenMs = Prefs.intervalSec(ctx) * 1000L,
-                    bitsPerSecond = r.downBps + r.upBps,
+                    // Counters that are missing now are asked for less and less often.
+                    bitsPerSecond = if (r.available) r.downBps + r.upBps else 0.0,
                     batterySaver = powerManager?.isPowerSaveMode == true,
                     automatic = Prefs.automaticRefresh(ctx),
                 ))

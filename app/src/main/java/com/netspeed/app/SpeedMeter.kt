@@ -23,7 +23,10 @@ class SpeedMeter(context: Context) {
     private var lastTime = 0L
 
     /** Download / upload in bits per second. */
-    data class Reading(val downBps: Double, val upBps: Double)
+    data class Reading(val downBps: Double, val upBps: Double) {
+        /** False when this phone doesn't count its traffic right now: that is no speed, not zero. */
+        val available get() = downBps.isFinite() && upBps.isFinite()
+    }
 
     /** Forget the previous sample, e.g. after the screen was off. */
     fun reset() {
@@ -62,8 +65,7 @@ class SpeedMeter(context: Context) {
     private fun rawBytes(): Long? {
         val rx = TrafficStats.getTotalRxBytes()
         val tx = TrafficStats.getTotalTxBytes()
-        if (rx == TrafficStats.UNSUPPORTED.toLong() || tx == TrafficStats.UNSUPPORTED.toLong()) return null
-        return rx + tx
+        return if (counted(rx, tx)) rx + tx else null
     }
 
     private fun share() = if (vpnActive()) 0.5 else 1.0
@@ -78,11 +80,10 @@ class SpeedMeter(context: Context) {
         val tx = TrafficStats.getTotalTxBytes()
         val now = SystemClock.elapsedRealtime()
 
-        if (!hasInternet() || rx == TrafficStats.UNSUPPORTED.toLong() ||
-            tx == TrafficStats.UNSUPPORTED.toLong()
-        ) {
+        val idle = withoutMeasuring(online = hasInternet(), rx = rx, tx = tx)
+        if (idle != null) {
             reset()
-            return Reading(0.0, 0.0)
+            return idle
         }
 
         if (lastRx >= 0 && now - lastTime < MIN_WINDOW_MS) return null
@@ -103,6 +104,17 @@ class SpeedMeter(context: Context) {
 
     companion object {
         const val MIN_WINDOW_MS = 500L
+        private val UNKNOWN = Reading(Double.NaN, Double.NaN)
+
+        /** Android answers -1 ([TrafficStats.UNSUPPORTED]) for a counter that it can't give. */
+        internal fun counted(rx: Long, tx: Long) = rx >= 0L && tx >= 0L
+
+        /** The answer when there is nothing to measure: zero offline, unknown without counters. */
+        internal fun withoutMeasuring(online: Boolean, rx: Long, tx: Long): Reading? = when {
+            !online -> Reading(0.0, 0.0)
+            !counted(rx, tx) -> UNKNOWN
+            else -> null
+        }
 
         /**
          * Whole number with Kb or Mb next to it (kilobits / megabits per second).
@@ -110,6 +122,7 @@ class SpeedMeter(context: Context) {
          * second, with one decimal below 10 MB because a megabyte is eight times coarser.
          */
         fun format(bitsPerSec: Double, bytes: Boolean = false): String {
+            if (!bitsPerSec.isFinite()) return "–"
             if (bytes) {
                 val kilobytes = (bitsPerSec / 8_000.0).roundToLong()
                 if (kilobytes < 1000) return "$kilobytes KB"
