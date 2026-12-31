@@ -50,6 +50,10 @@ object SpeedOverlay {
     internal val history = SpeedHistory()
 
     private val refresh = AdaptiveRefresh()
+    private var lastReading = SpeedMeter.Reading(0.0, 0.0)
+    private var byteUnits = false
+    private var cadence: MeterCadence? = null
+    private var measurementTicks = 0L
     private var powerManager: PowerManager? = null
     private var offSince = 0L
     private var offCounter: SpeedMeter.Counter? = null
@@ -63,6 +67,7 @@ object SpeedOverlay {
             if (!screenOn || !statusBarVisible) return
             val ctx = app ?: return
             val m = meter ?: return
+            measurementTicks++
             val r = m.sample()
             placeIfScreenChanged()
             if (r == null) {
@@ -70,17 +75,24 @@ object SpeedOverlay {
                 handler.postDelayed(this, FIRST_READING_MS)
                 return
             }
-            val bytes = Prefs.byteUnits(ctx)
-            if (r.available) history.add(r.downBps, r.upBps)
-            show(SpeedMeter.format(r.downBps, bytes), SpeedMeter.format(r.upBps, bytes))
-            onReading?.invoke()
+            lastReading = r
+            showLastReading()
+            if (r.available) {
+                history.add(r.downBps, r.upBps)
+                onReading?.invoke()
+            }
+            val config = readCadence(ctx)
+            if (config.needsReschedule(cadence)) {
+                cadence = config
+                refresh.reset()
+            }
             if (screenOn && statusBarVisible)
                 handler.postDelayed(this, refresh.nextDelayMs(
-                    chosenMs = Prefs.intervalSec(ctx) * 1000L,
+                    chosenMs = config.intervalMs,
                     // Counters that are missing now are asked for less and less often.
                     bitsPerSecond = if (r.available) r.downBps + r.upBps else 0.0,
-                    batterySaver = powerManager?.isPowerSaveMode == true,
-                    automatic = Prefs.automaticRefresh(ctx),
+                    batterySaver = config.automatic && powerManager?.isPowerSaveMode == true,
+                    automatic = config.automatic,
                 ))
         }
     }
@@ -92,11 +104,13 @@ object SpeedOverlay {
                 Intent.ACTION_SCREEN_OFF -> {
                     screenOn = false
                     handler.removeCallbacks(tick)
+                    AppLog.add("METER", "SCREEN_OFF samples=$measurementTicks")
                     offSince = SystemClock.elapsedRealtime()
                     offCounter = meter?.counter()
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     screenOn = true
+                    AppLog.add("METER", "SCREEN_ON samples=$measurementTicks")
                     learnScreenOff(c)
                     readStatusBar()
                     refresh.reset()
@@ -133,6 +147,11 @@ object SpeedOverlay {
 
         app = ctx
         meter = SpeedMeter(ctx)
+        measurementTicks = 0L
+        cadence = readCadence(ctx)
+        byteUnits = Prefs.byteUnits(ctx)
+        lastReading = SpeedMeter.Reading(0.0, 0.0)
+        showLastReading()
         // Initialize the state before adding the view, since insets callbacks
         // can fire as soon as WindowManager attaches it.
         powerManager = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -203,6 +222,7 @@ object SpeedOverlay {
         view = null
         params = null
         meter = null
+        cadence = null
         powerManager = null
         offCounter = null
         wm = null
@@ -212,18 +232,41 @@ object SpeedOverlay {
         screenOn = true
     }
 
-    /** Re-applies position / size / colour after a settings change, and refreshes now. */
+    /** Appearance/units and recovery do not perturb the next traffic measurement. */
     fun applySettings() {
         if (view == null) return
         readStatusBar()
         applyStyle()
         updateWindow()
-        refresh.reset()
-        if (screenOn && statusBarVisible) {
-            handler.removeCallbacks(tick)
-            handler.post(tick)
-        }
+        byteUnits = Prefs.byteUnits(app ?: return)
+        showLastReading()
     }
+
+    /** Dragging a position moves only the window, not text style or traffic cadence. */
+    fun applyPositionSettings() {
+        if (view == null) return
+        readStatusBar()
+        applyPosition()
+        updateWindow()
+    }
+
+    private fun readCadence(ctx: Context) =
+        MeterCadence(Prefs.intervalSec(ctx) * 1000L, Prefs.automaticRefresh(ctx))
+
+    /** A settled cadence change schedules the next reading without a burst or a short sample. */
+    fun applyRefreshSettings() {
+        val ctx = app ?: return
+        readStatusBar()
+        val next = readCadence(ctx)
+        if (!next.needsReschedule(cadence)) return
+        cadence = next
+        refresh.reset()
+        handler.removeCallbacks(tick)
+        if (screenOn && statusBarVisible) handler.postDelayed(tick, next.intervalMs)
+    }
+
+    private fun showLastReading() =
+        show(SpeedMeter.format(lastReading.downBps, byteUnits), SpeedMeter.format(lastReading.upBps, byteUnits))
 
     private var placedForWidth = 0
     private const val FIRST_READING_MS = 1_000L
@@ -231,12 +274,17 @@ object SpeedOverlay {
     private fun applyStyle() {
         val ctx = app ?: return
         val v = view ?: return
-        val p = params ?: return
         v.setTextSize(TypedValue.COMPLEX_UNIT_SP, Prefs.textSize(ctx).toFloat())
         val white = Prefs.whiteText(ctx)
         v.setTextColor(if (white) 0xFFFFFFFF.toInt() else 0xFF000000.toInt())
         // Faint outline so it stays readable on any background.
         v.setShadowLayer(2f, 0f, 0f, if (white) 0x99000000.toInt() else 0x99FFFFFF.toInt())
+        applyPosition()
+    }
+
+    private fun applyPosition() {
+        val ctx = app ?: return
+        val p = params ?: return
         p.height = statusBarHeight(ctx)
         val w = ctx.resources.displayMetrics.widthPixels
         // Slider value = where the meter's right edge sits, from left (0) to right (1000).
@@ -249,7 +297,7 @@ object SpeedOverlay {
     private fun placeIfScreenChanged() {
         val ctx = app ?: return
         if (ctx.resources.displayMetrics.widthPixels == placedForWidth) return
-        applyStyle()
+        applyPosition()
         updateWindow()
     }
 

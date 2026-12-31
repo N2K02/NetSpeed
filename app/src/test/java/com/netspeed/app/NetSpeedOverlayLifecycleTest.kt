@@ -43,9 +43,9 @@ class NetSpeedOverlayLifecycleTest {
         val prefs = source("Prefs.kt")
         assertTrue(prefs.contains("coerceIn(1, 10)"))
         val meter = source("SpeedMeter.kt")
-        assertTrue(meter.contains("TrafficStats.getTotalRxBytes()"))
-        assertTrue(meter.contains("TrafficStats.getTotalTxBytes()"))
-        assertTrue(meter.contains("vpnActive()"))
+        assertTrue(meter.contains("TrafficStats::getTotalRxBytes"))
+        assertTrue(meter.contains("TrafficStats::getTotalTxBytes"))
+        assertTrue(meter.contains("NetworkCapabilities.TRANSPORT_VPN"))
         assertTrue(source("SpeedOverlay.kt")
             .contains("Prefs.intervalSec(ctx) * 1000L"))
     }

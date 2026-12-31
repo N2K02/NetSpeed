@@ -237,10 +237,20 @@ def use_everything(band):
     probe(full=False)
     expect("back after a full-screen video was turned sideways", band, True)
 
+    def screen_markers():
+        return re.findall(r"SCREEN_(OFF|ON) samples=(\d+)", adb("logcat", "-d", "-s", "NetSpeed-METER:D", "*:S").decode(errors="replace"))
+
+    markers_before = len(screen_markers()) if not report_only else 0
     shell("input keyevent SLEEP")
     time.sleep(4)
+    dark = screen_markers()[markers_before:] if not report_only else []
     shell("input keyevent WAKEUP; wm dismiss-keyguard")
     probe(full=False)
+    if not report_only:
+        woke = screen_markers()[markers_before:]
+        assert dark and dark[-1][0] == "OFF", f"Missing screen-off sample marker: {dark}"
+        assert woke and woke[-1] == ("ON", dark[-1][1]), f"Measurement advanced while dark: {dark}, {woke}"
+        print(f"Meter callbacks while screen off: 0 (samples={dark[-1][1]})")
     expect("back after the screen was off", band, True)
 
     probe(full=True)

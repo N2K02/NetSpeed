@@ -80,7 +80,10 @@ internal class DataUsage(context: Context) {
             today: Long, month: Long, hasMobile: Boolean, bytes: (mobile: Boolean, start: Long) -> Long?,
         ): DataUseSummary {
             fun use(start: Long) = DataUse(bytes(false, start), if (hasMobile) bytes(true, start) else 0L)
-            return DataUseSummary(use(today), use(month), today, month)
+            val todayUse = use(today)
+            // Day and month starts coincide on the first: exact same query window.
+            val monthUse = if (today == month) todayUse else use(month)
+            return DataUseSummary(todayUse, monthUse, today, month)
         }
     }
 }

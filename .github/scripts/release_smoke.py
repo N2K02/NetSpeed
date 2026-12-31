@@ -190,6 +190,7 @@ if OLD_APK != "-":
     launch()
     assert_healthy("current stable starts")
     screenshot("00-stable")
+    baseline(PACKAGE, PACKAGE + "/.MainActivity", OUT / "stable")
     install(NEW_APK, "-r")
 else:
     install(NEW_APK)

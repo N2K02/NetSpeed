@@ -139,8 +139,8 @@ class MainActivity : ComponentActivity() {
             PowerRecovery.schedule(this)
             SpeedService.start(this)
         }
-        SpeedOverlay.listener = { d, u -> runOnUiThread { down = d; up = u } }
-        SpeedOverlay.onReading = { readings = SpeedOverlay.history.snapshot() }
+        SpeedOverlay.listener = { d, u -> if (homeVisible()) { down = d; up = u } }
+        SpeedOverlay.onReading = { if (homeVisible()) readings = SpeedOverlay.history.snapshot() }
         refresh()
         inFront = true
     }
@@ -163,11 +163,18 @@ class MainActivity : ComponentActivity() {
         automaticRefresh = Prefs.automaticRefresh(this)
     }
 
-    private fun refresh() {
-        allowed = Settings.canDrawOverlays(this)
+    private fun homeVisible() = !showingSettings && !showingUpdates && !showingNetworkRefresh &&
+        !showingOverlayPosition && !showingStartup && !showingAppearance
+
+    private fun refreshVisibleMeter() {
         down = SpeedOverlay.lastDown
         up = SpeedOverlay.lastUp
         readings = SpeedOverlay.history.snapshot()
+    }
+
+    private fun refresh() {
+        allowed = Settings.canDrawOverlays(this)
+        if (homeVisible()) refreshVisibleMeter()
         totalBytes = SpeedMeter(this).totalBytes()
         // Back the next day: show nothing until the new day's totals are read.
         if (dataUse?.isFor(java.time.ZonedDateTime.now()) == false) dataUse = null
@@ -208,6 +215,9 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SettingsScreen() {
         val updateStatus by LiveUpdater.controller.status.collectAsState()
+        LaunchedEffect(homeVisible(), inFront) {
+            if (homeVisible() && inFront) refreshVisibleMeter()
+        }
         BackHandler(enabled = showingUpdates) { showingUpdates = false; showingSettings = true }
         BackHandler(enabled = showingStartup) { showingStartup = false; showingSettings = true }
         BackHandler(enabled = showingAppearance) { showingAppearance = false; showingSettings = true }
@@ -601,9 +611,12 @@ class MainActivity : ComponentActivity() {
         Slider(
             value = hPos,
             onValueChange = {
+                val changed = hPos.toInt() != it.toInt()
                 hPos = it
-                Prefs.setPosition(this@MainActivity, it.toInt())
-                SpeedOverlay.applySettings()
+                if (changed) {
+                    Prefs.setPosition(this@MainActivity, it.toInt())
+                    SpeedOverlay.applyPositionSettings()
+                }
             },
             valueRange = H_MIN..1000f,
         )
@@ -611,9 +624,12 @@ class MainActivity : ComponentActivity() {
         Slider(
             value = vPos,
             onValueChange = {
+                val changed = vPos.toInt() != it.toInt()
                 vPos = it
-                Prefs.setVerticalDp(this@MainActivity, it.toInt())
-                SpeedOverlay.applySettings()
+                if (changed) {
+                    Prefs.setVerticalDp(this@MainActivity, it.toInt())
+                    SpeedOverlay.applyPositionSettings()
+                }
             },
             valueRange = Prefs.V_MIN.toFloat()..Prefs.V_MAX.toFloat(),
         )
@@ -621,7 +637,7 @@ class MainActivity : ComponentActivity() {
         FilledTonalButton(
             onClick = {
                 Prefs.resetPosition(this@MainActivity)
-                SpeedOverlay.applySettings()
+                SpeedOverlay.applyPositionSettings()
                 hPos = Prefs.position(this@MainActivity).toFloat()
                 vPos = Prefs.verticalDp(this@MainActivity).toFloat()
             },
@@ -650,10 +666,13 @@ class MainActivity : ComponentActivity() {
         Slider(
             value = interval.toFloat(),
             onValueChange = { value ->
-                interval = value.toInt().coerceIn(1, 10)
-                Prefs.setIntervalSec(this@MainActivity, interval)
-                SpeedOverlay.applySettings()
+                val next = value.toInt().coerceIn(1, 10)
+                if (interval != next) {
+                    interval = next
+                    Prefs.setIntervalSec(this@MainActivity, interval)
+                }
             },
+            onValueChangeFinished = { SpeedOverlay.applyRefreshSettings() },
             valueRange = 1f..10f,
             steps = 8,
         )
@@ -682,7 +701,7 @@ class MainActivity : ComponentActivity() {
     private fun changeAutomaticRefresh(enabled: Boolean) {
         automaticRefresh = enabled
         Prefs.setAutomaticRefresh(this, enabled)
-        SpeedOverlay.applySettings()
+        SpeedOverlay.applyRefreshSettings()
     }
 
     @Composable
