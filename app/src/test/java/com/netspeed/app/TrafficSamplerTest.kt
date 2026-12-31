@@ -72,4 +72,24 @@ class TrafficSamplerTest {
         assertTrue(main.contains("onReading = { if (homeVisible())"))
         assertTrue(main.contains("onValueChangeFinished = { SpeedOverlay.applyRefreshSettings() }"))
     }
+    @Test fun passiveDiagnosticsObserveOnlyExistingReadings() {
+        var now = 0L
+        var counterReads = 0
+        var route = wifi
+        val reports = mutableListOf<dev.n2k02.networkcore.ArnePassiveMeter.Reading>()
+        val sampler = TrafficSampler({ route }, { counterReads++; 1000L },
+            { counterReads++; 500L }, { now }, reports::add)
+        assertNull(sampler.sample(::reading))
+        now += 200
+        assertNull(sampler.sample(::reading))
+        now += 800
+        assertEquals(0.0 to 0.0, sampler.sample(::reading))
+        route = offline
+        now += 1000
+        assertEquals(0.0 to 0.0, sampler.sample(::reading))
+        assertEquals(6, counterReads)
+        assertEquals(listOf(
+            dev.n2k02.networkcore.ArnePassiveMeter.State.RATE,
+            dev.n2k02.networkcore.ArnePassiveMeter.State.OFFLINE), reports.map { it.state })
+    }
 }

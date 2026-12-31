@@ -5,6 +5,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.TrafficStats
 import android.os.SystemClock
+import android.util.Log
+import dev.n2k02.networkcore.ArnePassiveMeter
+import dev.n2k02.networkcore.ArnePassiveDiagnostics
 import kotlin.math.roundToLong
 
 /**
@@ -18,8 +21,10 @@ class SpeedMeter(context: Context) {
     private val cm = context.applicationContext
         .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
+    private val diagnostics = ArnePassiveDiagnostics()
     private val sampler = TrafficSampler(::routeSnapshot,
-        TrafficStats::getTotalRxBytes, TrafficStats::getTotalTxBytes, SystemClock::elapsedRealtime)
+        TrafficStats::getTotalRxBytes, TrafficStats::getTotalTxBytes, SystemClock::elapsedRealtime,
+        diagnostics::record)
 
     /** Download / upload in bits per second. */
     data class Reading(val downBps: Double, val upBps: Double) {
@@ -65,7 +70,19 @@ class SpeedMeter(context: Context) {
      * reading is too recent to divide by. A few milliseconds would turn one packet into a
      * huge speed, or a busy connection into zero.
      */
-    fun sample(): Reading? = sampler.sample(::Reading)
+    // Announce only symbol availability; the separate passive measurement event
+    // proves real sampler output. No network IDs/counters beyond the rate log.
+    private var reportedBackend = false
+
+    fun sample(): Reading? {
+        val result = sampler.sample(::Reading)
+        if (result != null && !reportedBackend) {
+            reportedBackend = true
+            Log.d("NetworkCore-ARNE", "event=passive_backend native_symbol=" +
+                (if (ArnePassiveMeter.Window.nativeAvailable()) "ready" else "fallback"))
+        }
+        return result
+    }
 
     companion object {
         const val MIN_WINDOW_MS = TrafficWindow.MIN_WINDOW_MS

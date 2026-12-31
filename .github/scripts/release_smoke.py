@@ -153,6 +153,18 @@ def expect_service(name, wanted, step):
     raise SystemExit(f"{step}: the service is {'not ' if wanted else 'still '}running")
 
 
+def expect_passive_arne():
+    """The real minified app must both produce a passive estimate and load shared JNI."""
+    for _ in range(12):
+        logs = adb("logcat", "-d", "-s", "NetworkCore-ARNE:D", check=False)
+        if ("event=passive_backend native_symbol=ready" in logs
+                and "event=passive_meter source=android_total_counters estimate=true state=" in logs):
+            print("ok: actual passive ARNE sample and native symbol in minified app")
+            return
+        time.sleep(1)
+    raise SystemExit("minified app did not emit passive ARNE reading/native readiness")
+
+
 def check_tile(tile):
     """Off and on from Quick Settings, also when Android has ended the app in between."""
     def click():
@@ -216,6 +228,8 @@ for number, path in enumerate(CONFIG["pages"], start=2):
         wait_for(label, scroll=True)
     if "someMatch" in path:
         wait_for_match(path["someMatch"])
+    if path["name"] == "Home":
+        expect_passive_arne()
     screenshot(f"{number:02d}-{re.sub('[^a-z0-9]+', '-', path['name'].lower())}")
     assert_healthy(path["name"])
     for _ in range(path.get("back", 0)):
