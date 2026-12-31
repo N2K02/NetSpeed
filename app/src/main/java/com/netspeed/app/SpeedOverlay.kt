@@ -72,6 +72,7 @@ object SpeedOverlay {
             placeIfScreenChanged()
             if (r == null) {
                 // Only a starting point so far: keep the last text and measure again soon.
+                refresh.reset()
                 handler.postDelayed(this, FIRST_READING_MS)
                 return
             }
@@ -89,10 +90,11 @@ object SpeedOverlay {
             if (screenOn && statusBarVisible)
                 handler.postDelayed(this, refresh.nextDelayMs(
                     chosenMs = config.intervalMs,
-                    // Counters that are missing now are asked for less and less often.
-                    bitsPerSecond = if (r.available) r.downBps + r.upBps else 0.0,
+                    // Unknown counters have a separate retry streak, not inferred inactivity.
+                    bitsPerSecond = if (r.available) r.downBps + r.upBps else Double.NaN,
                     batterySaver = config.automatic && powerManager?.isPowerSaveMode == true,
                     automatic = config.automatic,
+                    nowMs = SystemClock.elapsedRealtime(),
                 ))
         }
     }
