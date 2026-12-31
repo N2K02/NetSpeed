@@ -15,17 +15,27 @@ import android.view.WindowInsets
 class ProbeActivity : Activity() {
     private lateinit var page: View
     private var blue = false
+    private var full = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         page = View(this)
         setContentView(page)
-        apply(intent)
+        // A configuration change must retain the actual last fullscreen request.
+        full = savedInstanceState?.getBoolean(STATE_FULL) ?: intent.getBooleanExtra("full", false)
+        apply()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        apply(intent)
+        setIntent(intent)
+        full = intent.getBooleanExtra("full", false)
+        apply()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_FULL, full)
+        super.onSaveInstanceState(outState)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -33,15 +43,17 @@ class ProbeActivity : Activity() {
         return true
     }
 
-    private fun apply(intent: Intent) {
+    private fun apply() {
         blue = false
         paint()
         val bars = WindowInsets.Type.systemBars()
         page.post {
             val controller = window.insetsController ?: return@post
-            if (intent.getBooleanExtra("full", false)) controller.hide(bars) else controller.show(bars)
+            if (full) controller.hide(bars) else controller.show(bars)
         }
     }
 
     private fun paint() = page.setBackgroundColor(if (blue) Color.rgb(0, 0, 170) else Color.rgb(0, 170, 0))
+
+    companion object { private const val STATE_FULL = "probe_fullscreen" }
 }

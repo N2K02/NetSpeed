@@ -89,6 +89,29 @@ def probe(full):
     time.sleep(2)
 
 
+def rotate_to(rotation):
+    """The requested orientation must actually reach the screen before testing pixels."""
+    shell(f"settings put system user_rotation {rotation}")
+    deadline = time.monotonic() + 20
+    good = 0
+    while time.monotonic() < deadline:
+        width, height, _ = screen()
+        matches = width > height if rotation == 1 else height > width
+        good = good + 1 if matches else 0
+        if good == 2:
+            return width, height
+        time.sleep(0.7)
+    fail(f"probe did not reach requested rotation {rotation}")
+
+
+def rotated_band(rotation):
+    width, height = rotate_to(rotation)
+    band = find_band()
+    if not (0 <= band[0] < band[2] <= width and 0 <= band[1] < band[3] <= height):
+        fail(f"meter frame is outside actual rotated display {width}x{height}: {band}")
+    return band
+
+
 def picture(name):
     (OUT / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
@@ -195,10 +218,10 @@ def use_everything(band):
     expect("back after leaving full screen with Home", band, True)
 
     probe(full=True)
-    shell("settings put system user_rotation 1")
-    time.sleep(3)
-    shell("settings put system user_rotation 0")
-    time.sleep(3)
+    expect("hidden before rotation", band, False)
+    landscape = rotated_band(1)
+    expect("hidden while a full-screen video is sideways", landscape, False)
+    band = rotated_band(0)
     expect("hidden after a full-screen video was turned sideways", band, False)
     probe(full=False)
     expect("back after a full-screen video was turned sideways", band, True)
@@ -246,6 +269,7 @@ def use_everything(band):
     no_crash()
 
 
+subprocess.check_call([sys.executable, str(Path(__file__).with_name("test_meter_fixture.py"))])
 adb("wait-for-device")
 print("Android", shell("getprop ro.build.version.release").strip(), "API", shell("getprop ro.build.version.sdk").strip())
 adb("root", check=False)
