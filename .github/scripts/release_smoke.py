@@ -178,6 +178,7 @@ def check_tile(tile):
     assert_healthy("tile")
 
 
+subprocess.check_call([sys.executable, ".github/scripts/test_reliability.py"])
 adb("wait-for-device")
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
 adb("logcat", "-c", check=False)
