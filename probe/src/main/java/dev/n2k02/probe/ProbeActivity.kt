@@ -2,6 +2,7 @@ package dev.n2k02.probe
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
 import android.view.MotionEvent
@@ -15,17 +16,31 @@ import android.view.WindowInsets
 class ProbeActivity : Activity() {
     private lateinit var page: View
     private var blue = false
+    private var full = false
+    private var rotation = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         page = View(this)
         setContentView(page)
-        apply(intent)
+        // A configuration change must retain the actual last fullscreen request.
+        full = savedInstanceState?.getBoolean(STATE_FULL) ?: intent.getBooleanExtra("full", false)
+        rotation = savedInstanceState?.getInt(STATE_ROTATION) ?: intent.getIntExtra("rotation", 0)
+        apply()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        apply(intent)
+        setIntent(intent)
+        if (intent.hasExtra("full")) full = intent.getBooleanExtra("full", false)
+        rotation = intent.getIntExtra("rotation", rotation)
+        apply()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_FULL, full)
+        outState.putInt(STATE_ROTATION, rotation)
+        super.onSaveInstanceState(outState)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -33,15 +48,23 @@ class ProbeActivity : Activity() {
         return true
     }
 
-    private fun apply(intent: Intent) {
+    private fun apply() {
+        val orientation = if (rotation == 1) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (requestedOrientation != orientation) requestedOrientation = orientation
         blue = false
         paint()
         val bars = WindowInsets.Type.systemBars()
         page.post {
             val controller = window.insetsController ?: return@post
-            if (intent.getBooleanExtra("full", false)) controller.hide(bars) else controller.show(bars)
+            if (full) controller.hide(bars) else controller.show(bars)
         }
     }
 
     private fun paint() = page.setBackgroundColor(if (blue) Color.rgb(0, 0, 170) else Color.rgb(0, 170, 0))
+
+    companion object {
+        private const val STATE_FULL = "probe_fullscreen"
+        private const val STATE_ROTATION = "probe_rotation"
+    }
 }
