@@ -5,6 +5,7 @@ Everything runs on a throwaway emulator. Both APKs carry the same throwaway test
 update keeps the app's data like a real one. The check fails when the app crashes, stops
 responding, closes, or does not show a page that the settings file names.
 """
+from reliability import baseline, ui_variant, quit_app
 import json
 import os
 from pathlib import Path
@@ -177,6 +178,7 @@ def check_tile(tile):
     assert_healthy("tile")
 
 
+subprocess.check_call([sys.executable, ".github/scripts/test_reliability.py"])
 adb("wait-for-device")
 shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
 adb("logcat", "-c", check=False)
@@ -198,6 +200,7 @@ adb("logcat", "-c", check=False)
 launch()
 assert_healthy("release build starts after the update")
 screenshot("01-start")
+baseline(PACKAGE, PACKAGE + "/.MainActivity", OUT)
 
 if "touch" in CONFIG:
     assert_vibrates(CONFIG["touch"])
@@ -231,4 +234,6 @@ shell("input keyevent HOME")
 time.sleep(2)
 launch()
 assert_healthy("return to the app")
+ui_variant(PACKAGE, OUT, "Quit")
+quit_app(PACKAGE, OUT, services=("SpeedService",), jobs=("PowerRecoveryJobService",))
 print("Release smoke test passed")
