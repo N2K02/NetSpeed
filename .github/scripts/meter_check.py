@@ -91,16 +91,27 @@ def probe(full):
 
 def rotate_to(rotation):
     """The requested orientation must actually reach the screen before testing pixels."""
-    shell(f"settings put system user_rotation {rotation}")
-    deadline = time.monotonic() + 20
+    assert rotation in (0, 1), "fixture supports portrait and landscape"
+    # Direct WindowManager lock changes the display rather than just its Settings
+    # preference. The test-only activity requests the same orientation.
+    # Do not reissue the fullscreen request: rotation must preserve it.
+    shell(f"am start -W -n {PROBE} --ei rotation {rotation}")
+    shell(f"wm user-rotation lock {rotation}")
+    deadline = time.monotonic() + 30
     good = 0
     while time.monotonic() < deadline:
         width, height, _ = screen()
         matches = width > height if rotation == 1 else height > width
         good = good + 1 if matches else 0
         if good == 2:
+            print(f"ok: actual rotation {rotation}: {width}x{height}", flush=True)
+            picture(f"rotation-{rotation}")
             return width, height
         time.sleep(0.7)
+    print("rotation policy:", shell("wm user-rotation", check=False),
+          shell("wm fixed-to-user-rotation", check=False),
+          shell("wm get-ignore-orientation-request", check=False))
+    print(shell("dumpsys window displays", check=False)[-3500:])
     fail(f"probe did not reach requested rotation {rotation}")
 
 
@@ -278,6 +289,11 @@ adb("wait-for-device")
 shell("settings put secure immersive_mode_confirmations confirmed; settings put system accelerometer_rotation 0; "
       "settings put system user_rotation 0; settings put system screen_off_timeout 1800000; "
       "locksettings set-disabled true", check=False)
+# This is a disposable emulator. Ensure its display honors the rotation lock
+# instead of a platform/device posture default. The app's request agrees with it.
+shell("wm set-ignore-orientation-request false")
+shell("wm fixed-to-user-rotation enabled")
+shell("wm user-rotation lock 0")
 adb("install", "--no-streaming", "-r", PROBE_APK)
 adb("logcat", "-b", "all", "-c", check=False)
 
