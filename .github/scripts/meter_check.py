@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Look at real screen pixels to prove that the speed meter shows, hides and comes back.
+"""Look at real screen pixels to prove that the speed meter stays visible, passes touches and resumes after screen off.
 
 meter_check.py NEW_APK PROBE_APK OUT_DIR OLD_APK...
 
@@ -87,6 +87,13 @@ def drawn(band, wanted, seconds=12):
 def probe(full):
     shell(f"am start -n {PROBE} --ez full {'true' if full else 'false'}")
     time.sleep(2)
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        states = re.findall(r"STATUS_HIDDEN (true|false)", adb("logcat", "-d", "-s", "NetSpeedProbe:I", "*:S").decode(errors="replace"))
+        if states and states[-1] == str(full).lower():
+            return
+        time.sleep(0.5)
+    fail(f"probe failed to enter requested system bar state full={full}")
 
 
 def rotate_to(rotation):
@@ -205,35 +212,63 @@ def lock_and_unlock():
     time.sleep(3)
 
 
+def tap_through(band, label):
+    """A real touch at the visible overlay's center must reach the separate UID."""
+    if report_only:
+        return
+    opacity = re.findall(r"OVERLAY_TOUCH_OPACITY alpha=([0-9.]+) limit=([0-9.]+)", adb("logcat", "-d", "-s", "NetSpeed-METER:D", "*:S").decode(errors="replace"))
+    if not opacity:
+        fail("missing actual overlay opacity validation")
+    alpha, limit = map(float, opacity[-1])
+    if not (0 < alpha <= limit <= 1):
+        fail(f"invalid overlay opacity {alpha} / {limit}")
+    print(f"Actual attached overlay opacity {alpha} <= platform limit {limit}")
+    picture(label + "-before-touch")
+    before = look(band)[0]
+    if before is None or not (close(before, GREEN) or close(before, BLUE)):
+        fail("touch fixture is not actually visible")
+    def touches():
+        matches = re.findall(r"TOUCH count=(\d+)", adb("logcat", "-d", "-s", "NetSpeedProbe:I", "*:S").decode(errors="replace"))
+        return int(matches[-1]) if matches else 0
+    # ProbeActivity preserves its counter across configuration changes.
+    count = touches()
+    shell(f"input tap {(band[0] + band[2]) // 2} {(band[1] + band[3]) // 2}")
+    time.sleep(1)
+    target = BLUE if close(before, GREEN) else GREEN
+    after, ink = look(band)
+    if after is None or not close(after, target) or ink < 40 or touches() != count + 1:
+        fail(f"{label}: tap failed to pass through visible meter; counter {count}->{touches()}, ink={ink}")
+    picture(label + "-after-touch")
+    print(f"ok: {label}: actual app UID received touch with meter still visible ({count}->{touches()})")
+
+
 def use_everything(band):
     probe(full=False)
     expect("shows over a normal app", band, True)
     for number in (1, 2, 3):
         probe(full=True)
-        expect(f"round {number}: hidden in full screen", band, False)
-        if number == 1 and not report_only:
-            picture("full-screen")
-            shell(f"input tap {(band[0] + band[2]) // 2} {(band[1] + band[3]) // 2}")
-            time.sleep(1)
-            if not close(look(band)[0] or GREEN, BLUE):
-                fail("a tap where the hidden meter is reaches the full-screen app")
-            print("ok: a tap where the hidden meter is reaches the full-screen app")
+        band = find_band()
+        expect(f"round {number}: visible in full screen", band, True)
+        if number == 1:
+            tap_through(band, "portrait-fullscreen")
         probe(full=False)
+        band = find_band()
         expect(f"round {number}: back after full screen", band, True)
 
     probe(full=True)
-    expect("hidden before going Home", band, False)
+    expect("visible before going Home", band, True)
     shell("input keyevent HOME")
     time.sleep(2)
     probe(full=False)
     expect("back after leaving full screen with Home", band, True)
 
     probe(full=True)
-    expect("hidden before rotation", band, False)
+    expect("visible before rotation", band, True)
     landscape = rotated_band(1)
-    expect("hidden while a full-screen video is sideways", landscape, False)
+    expect("visible while a full-screen video is sideways", landscape, True)
+    tap_through(landscape, "landscape-fullscreen")
     band = rotated_band(0)
-    expect("hidden after a full-screen video was turned sideways", band, False)
+    expect("visible after a full-screen video was turned sideways", band, True)
     probe(full=False)
     expect("back after a full-screen video was turned sideways", band, True)
 
@@ -258,7 +293,7 @@ def use_everything(band):
     time.sleep(4)
     shell("input keyevent WAKEUP; wm dismiss-keyguard")
     time.sleep(2)
-    expect("hidden in full screen after the screen was off", band, False)
+    expect("visible in full screen after the screen was off", band, True)
     probe(full=False)
     expect("back after full screen and screen off", band, True)
 
@@ -268,7 +303,7 @@ def use_everything(band):
     expect("back after the lock screen", band, True)
     probe(full=True)
     lock_and_unlock()
-    expect("hidden in full screen after the lock screen", band, False)
+    expect("visible in full screen after the lock screen", band, True)
     probe(full=False)
     expect("back after full screen and the lock screen", band, True)
     probe(full=True)

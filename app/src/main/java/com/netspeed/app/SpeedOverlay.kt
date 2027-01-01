@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.hardware.input.InputManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -15,8 +16,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.TextView
 
@@ -26,7 +25,8 @@ import android.widget.TextView
  * Android doesn't let normal apps add text to the real status bar, so this is a
  * transparent overlay window lined up exactly with it. The status bar's own
  * icons and touches stay on top. SpeedService keeps it alive in the background.
- * When an app hides the status bar (videos, games), the meter hides too.
+ * The meter also stays above ordinary immersive fullscreen apps. Platform
+ * security-sensitive windows can still hide application overlays.
  */
 @SuppressLint("StaticFieldLeak") // only ever holds the application context
 object SpeedOverlay {
@@ -37,7 +37,6 @@ object SpeedOverlay {
     private var params: WindowManager.LayoutParams? = null
     private var meter: SpeedMeter? = null
     private var screenOn = true
-    private var statusBarVisible = true
 
     /** Latest reading, for the settings screen. */
     var lastDown: String = "0 Kb"
@@ -66,17 +65,16 @@ object SpeedOverlay {
 
     private val tick = object : Runnable {
         override fun run() {
-            // The overlay is not visible in immersive fullscreen or with the
-            // screen off; do not query TrafficStats or network capabilities.
-            if (!screenOn || !statusBarVisible) return
+            // Fullscreen remains visible; only screen-off suspends sampling.
+            if (!screenOn) return
             val ctx = app ?: return
             val m = meter ?: return
             measurementTicks++
             val r = m.sample()
-            placeIfScreenChanged()
             if (r == null) {
                 // Only a starting point so far: keep the last text and measure again soon.
                 refresh.reset()
+                placeIfScreenChanged()
                 handler.postDelayed(this, FIRST_READING_MS)
                 return
             }
@@ -104,7 +102,8 @@ object SpeedOverlay {
                 history.add(r.downBps, r.upBps)
                 onReading?.invoke()
             }
-            if (screenOn && statusBarVisible) {
+            placeIfScreenChanged()
+            if (screenOn) {
                 val delay = if (fused) refresh.plannedDelay else refresh.nextDelayMs(
                     chosenMs = config.intervalMs,
                     // Unknown counters have a separate retry streak, not inferred inactivity.
@@ -136,11 +135,10 @@ object SpeedOverlay {
                     screenOn = true
                     AppLog.add("METER", "SCREEN_ON samples=$measurementTicks")
                     learnScreenOff(c)
-                    readStatusBar()
                     refresh.reset()
                     meter?.reset()
                     handler.removeCallbacks(tick)
-                    if (statusBarVisible) handler.post(tick)
+                    handler.post(tick)
                 }
             }
         }
@@ -164,11 +162,18 @@ object SpeedOverlay {
         val ctx = context.applicationContext
         if (!Settings.canDrawOverlays(ctx)) return false
         if (view != null) {
-            // Opening NetSpeed again also puts right a meter that missed the status bar's return.
-            readStatusBar()
+            // Re-evaluate bounds after a display/configuration change.
+            placeIfScreenChanged()
             return true
         }
 
+        val maximum = if (Build.VERSION.SDK_INT >= 31) runCatching {
+            ctx.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch
+        }.getOrNull() else null
+        val opacity = MeterVisibility.windowAlpha(Build.VERSION.SDK_INT, maximum) ?: run {
+            AppLog.add("METER", "OVERLAY_NOT_STARTED touch-opacity unavailable")
+            return false
+        }
         app = ctx
         meter = SpeedMeter(ctx)
         measurementTicks = 0L
@@ -185,7 +190,6 @@ object SpeedOverlay {
         powerManager = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         screenOn = powerManager?.isInteractive != false
         refresh.reset()
-        statusBarVisible = true
         val windowManager = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         wm = windowManager
 
@@ -210,7 +214,8 @@ object SpeedOverlay {
         ).apply {
             // Anchored by its RIGHT edge, so as the number grows it grows to the
             // left and never runs into the clock on its right.
-            gravity = Gravity.TOP or Gravity.END
+            gravity = Gravity.TOP or Gravity.RIGHT
+            alpha = opacity
             y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
@@ -220,9 +225,15 @@ object SpeedOverlay {
         params = p
         applyStyle()
 
-        watchStatusBar(tv)
+        tv.setOnApplyWindowInsetsListener { _, insets ->
+            // Coalesce geometry updates outside the window layout callback.
+            handler.removeCallbacks(place)
+            handler.post(place)
+            insets
+        }
         try {
             windowManager.addView(tv, p)
+            AppLog.add("METER", "OVERLAY_TOUCH_OPACITY alpha=$opacity limit=${maximum ?: 1f}")
         } catch (_: Exception) {
             stop()
             return false
@@ -238,12 +249,13 @@ object SpeedOverlay {
         }
 
         handler.removeCallbacks(tick)
-        if (screenOn && statusBarVisible) handler.post(tick)
+        if (screenOn) handler.post(tick)
         return true
     }
 
     fun stop() {
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(place)
         val ctx = app
         if (ctx != null) runCatching { ctx.unregisterReceiver(screenReceiver) }
         view?.let { v -> runCatching { wm?.removeView(v) } }
@@ -255,15 +267,12 @@ object SpeedOverlay {
         screenOff.reset()
         wm = null
         app = null
-        placedForWidth = 0
-        statusBarVisible = true
         screenOn = true
     }
 
     /** Appearance/units and recovery do not perturb the next traffic measurement. */
     fun applySettings() {
         if (view == null) return
-        readStatusBar()
         applyStyle()
         updateWindow()
         byteUnits = Prefs.byteUnits(app ?: return)
@@ -273,7 +282,6 @@ object SpeedOverlay {
     /** Dragging a position moves only the window, not text style or traffic cadence. */
     fun applyPositionSettings() {
         if (view == null) return
-        readStatusBar()
         applyPosition()
         updateWindow()
     }
@@ -284,19 +292,18 @@ object SpeedOverlay {
     /** A settled cadence change schedules the next reading without a burst or a short sample. */
     fun applyRefreshSettings() {
         val ctx = app ?: return
-        readStatusBar()
         val next = readCadence(ctx)
         if (!next.needsReschedule(cadence)) return
         cadence = next
         refresh.reset()
         handler.removeCallbacks(tick)
-        if (screenOn && statusBarVisible) handler.postDelayed(tick, next.intervalMs)
+        if (screenOn) handler.postDelayed(tick, next.intervalMs)
     }
 
     private fun showLastReading() =
         display.update(lastReading.downBps, lastReading.upBps, byteUnits, renderReading)
 
-    private var placedForWidth = 0
+    private val place = Runnable { placeIfScreenChanged() }
     private const val FIRST_READING_MS = 1_000L
 
     private fun applyStyle() {
@@ -310,23 +317,37 @@ object SpeedOverlay {
         applyPosition()
     }
 
-    private fun applyPosition() {
-        val ctx = app ?: return
-        val p = params ?: return
-        p.height = statusBarHeight(ctx)
-        val w = ctx.resources.displayMetrics.widthPixels
-        // Slider value = where the meter's right edge sits, from left (0) to right (1000).
-        p.x = (w * (1000 - Prefs.position(ctx)) / 1000f).toInt()
-        p.y = (Prefs.verticalDp(ctx) * ctx.resources.displayMetrics.density).toInt()
-        placedForWidth = w
+    private fun applyPosition(): Boolean {
+        val ctx = app ?: return false
+        val p = params ?: return false
+        val v = view ?: return false
+        val bounds = if (Build.VERSION.SDK_INT >= 30) runCatching { wm?.currentWindowMetrics?.bounds }.getOrNull() else null
+        val w = bounds?.width() ?: ctx.resources.displayMetrics.widthPixels
+        val h = bounds?.height() ?: ctx.resources.displayMetrics.heightPixels
+        if (w <= 0 || h <= 0) return false
+        val cutout = if (Build.VERSION.SDK_INT >= 28) v.rootWindowInsets?.displayCutout else null
+        val left = cutout?.safeInsetLeft ?: 0
+        val right = cutout?.safeInsetRight ?: 0
+        val maxWidth = (w - left - right).coerceAtLeast(1)
+        if (v.maxWidth != maxWidth) v.maxWidth = maxWidth
+        val rowHeight = statusBarHeight(ctx).coerceIn(1, h)
+        val textWidth = kotlin.math.ceil(v.paint.measureText(v.text.toString()).toDouble())
+            .toInt().coerceIn(1, maxWidth)
+        val topCutout = cutout?.boundingRects?.firstOrNull { it.top == 0 && it.bottom > 0 }
+        val placement = MeterVisibility.placement(w, h, textWidth, rowHeight,
+            Prefs.position(ctx), (Prefs.verticalDp(ctx) * ctx.resources.displayMetrics.density).toInt(),
+            left, right, topCutout?.left ?: 0, topCutout?.right ?: 0, topCutout?.bottom ?: 0)
+        val changed = p.x != placement.xFromRight || p.y != placement.y || p.height != rowHeight
+        p.x = placement.xFromRight
+        p.y = placement.y
+        p.height = rowHeight
+        return changed
     }
 
-    /** Keeps the position right after the screen rotates. */
+    /** Re-evaluate actual display and measured text geometry, without extra
+     * traffic sampling or window relayout when position is unchanged. */
     private fun placeIfScreenChanged() {
-        val ctx = app ?: return
-        if (ctx.resources.displayMetrics.widthPixels == placedForWidth) return
-        applyPosition()
-        updateWindow()
+        if (applyPosition()) updateWindow()
     }
 
     private fun updateWindow() {
@@ -345,46 +366,6 @@ object SpeedOverlay {
         lastUp = up
         view?.text = composed()
         listener?.invoke(down, up)
-    }
-
-    /**
-     * Pause traffic polling in immersive fullscreen, resume on status-bar return.
-     *
-     * The window turns fully transparent instead of invisible. Android tells only windows that
-     * still have a surface that the status bar is back, and an invisible window has none, so it
-     * stayed hidden for good. At opacity 0 it also lets touches through to the app below.
-     */
-    private fun setStatusBarVisible(visible: Boolean) {
-        if (statusBarVisible == visible) return
-        statusBarVisible = visible
-        params?.alpha = MeterVisibility.windowAlpha(visible)
-        // Not from inside the insets callback: the window is being laid out there.
-        handler.post { updateWindow() }
-        handler.removeCallbacks(tick)
-        meter?.reset() // ignore the hidden interval when the meter becomes visible
-        refresh.reset()
-        if (visible && screenOn) handler.post(tick)
-    }
-
-    /** Reads the current state again, so one missed callback can't keep the meter hidden. */
-    private fun readStatusBar() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val insets = view?.rootWindowInsets
-        setStatusBarVisible(MeterVisibility.statusBarVisible(insets?.isVisible(WindowInsets.Type.statusBars())))
-    }
-
-    @Suppress("DEPRECATION")
-    private fun watchStatusBar(v: TextView) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            v.setOnApplyWindowInsetsListener { _, insets ->
-                setStatusBarVisible(insets.isVisible(WindowInsets.Type.statusBars()))
-                insets
-            }
-        } else {
-            v.setOnSystemUiVisibilityChangeListener { flags ->
-                setStatusBarVisible(flags and View.SYSTEM_UI_FLAG_FULLSCREEN == 0)
-            }
-        }
     }
 
     private fun statusBarHeight(ctx: Context): Int {

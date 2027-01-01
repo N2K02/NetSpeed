@@ -1,9 +1,7 @@
 package com.netspeed.app
 
 import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class MeterVisibilityTest {
@@ -12,28 +10,43 @@ class MeterVisibilityTest {
         File("app/src/main/java/com/netspeed/app/SpeedOverlay.kt"),
     ).first { it.isFile }.readText()
 
-    @Test fun meterFollowsTheStatusBarAndShowsWhenUnknown() {
-        assertTrue(MeterVisibility.statusBarVisible(true))
-        assertFalse(MeterVisibility.statusBarVisible(false))
-        assertTrue(MeterVisibility.statusBarVisible(null))
-        assertEquals(1f, MeterVisibility.windowAlpha(true), 0f)
-        assertEquals(0f, MeterVisibility.windowAlpha(false), 0f)
-    }
-
-    /** An invisible window loses its surface and is never told that the status bar came back. */
-    @Test fun fullScreenNeverTakesTheWindowsSurfaceAway() {
+    @Test fun opacityRespectsVerifiedPlatformLimitAndNeverHidesForFullscreen() {
+        assertEquals(1f, MeterVisibility.windowAlpha(30, null)!!, 0f)
+        assertEquals(.8f, MeterVisibility.windowAlpha(31, .8f)!!, 0f)
+        assertEquals(.4f, MeterVisibility.windowAlpha(37, .4f)!!, 0f)
+        assertEquals(.8f, MeterVisibility.windowAlpha(37, 1f)!!, 0f)
+        for (invalid in listOf(null, Float.NaN, Float.POSITIVE_INFINITY, -1f, 0f, 1.1f)) {
+            assertNull(MeterVisibility.windowAlpha(31, invalid))
+        }
+        assertTrue(overlay.contains("maximumObscuringOpacityForTouch"))
+        assertTrue(overlay.contains("alpha = opacity"))
+        assertTrue(overlay.contains("FLAG_NOT_TOUCHABLE"))
+        assertTrue(overlay.contains("FLAG_NOT_FOCUSABLE"))
+        assertFalse(overlay.contains("statusBarVisible"))
         assertFalse(overlay.contains("View.INVISIBLE"))
         assertFalse(overlay.contains("View.GONE"))
-        assertFalse(overlay.contains(".visibility ="))
-        assertTrue(overlay.contains("params?.alpha = MeterVisibility.windowAlpha(visible)"))
     }
 
-    @Test fun screenOnSettingsAndOpeningTheAppReadTheStatusBarAgain() {
-        assertTrue(overlay.substringAfter("Intent.ACTION_SCREEN_ON ->").substringBefore("handler.post(tick)")
-            .contains("readStatusBar()"))
-        assertTrue(overlay.substringAfter("fun applySettings()").substringBefore("applyStyle()")
-            .contains("readStatusBar()"))
-        assertTrue(overlay.substringAfter("if (view != null) {").substringBefore("return true")
-            .contains("readStatusBar()"))
+    @Test fun meterAtBothEdgesStaysInsideScreenAndInsets() {
+        assertEquals(MeterVisibility.Placement(820, 0),
+            MeterVisibility.placement(1000, 2000, 130, 40, 0, 0, 50, 60))
+        assertEquals(MeterVisibility.Placement(60, 10),
+            MeterVisibility.placement(1000, 2000, 130, 40, 1000, 10, 50, 60))
+        assertEquals(MeterVisibility.Placement(500, 1960),
+            MeterVisibility.placement(1000, 2000, 130, 40, 500, 10000, 0, 0))
+    }
+
+    @Test fun centerNotchMovesOnlyOverlappingMeterBelowCutout() {
+        assertEquals(MeterVisibility.Placement(440, 60),
+            MeterVisibility.placement(1000, 2000, 130, 40, 560, 0, 0, 0, 450, 550, 60))
+        assertEquals(MeterVisibility.Placement(200, 0),
+            MeterVisibility.placement(1000, 2000, 130, 40, 800, 0, 0, 0, 450, 550, 60))
+        assertEquals(MeterVisibility.Placement(0, 0),
+            MeterVisibility.placement(0, 0, 0, 0, 500, 0, 0, 0))
+        for (width in listOf(320, 1080, 2400)) for (position in 0..1000 step 10) {
+            val p = MeterVisibility.placement(width, 800, 500, 50, position, -50, 20, 30)
+            assertTrue(p.xFromRight in 30..(width - 20))
+            assertTrue(p.y in 0..750)
+        }
     }
 }

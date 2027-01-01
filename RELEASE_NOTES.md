@@ -1,9 +1,10 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-285 -->
+<!-- Compared with: experimental-pr-63-run-287 -->
 
-- Added: Tap Show top UIDs today to see up to five Android UIDs by Wi-Fi and mobile usage. This snapshot stays on your phone.
+- Improved: The live speed meter stays visible over ordinary fullscreen videos and games without intercepting touches.
+- Fixed: The meter remains inside the display when rotating or moving near a cutout, while screen-off sampling stays paused.
 
 ## Stable
 <!-- Compared with: v7.6 -->
@@ -14,3 +15,4 @@
 - Fixed: Invalid traffic counters and incomparable screen-off intervals stay unavailable.
 - Changed: Home and grouped Settings use a neutral charcoal dark palette; overlay colors remain customizable.
 - Improved: Shared APK updater metadata handling.
+- Improved: The speed meter stays visible and touch-through in ordinary fullscreen apps.
