@@ -29,7 +29,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import dev.n2k02.theme.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -476,23 +483,34 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SettingCard(
-        containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
         content: @Composable () -> Unit,
     ) {
-        Card(
+        if (containerColor == MaterialTheme.colorScheme.surfaceContainerLow) {
+            N2K02DashboardPanel(Modifier.fillMaxWidth()) { Column { content() } }
+        } else Card(
             colors = CardDefaults.cardColors(containerColor = containerColor),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(20.dp)) { content() }
+            Column(Modifier.padding(16.dp)) { content() }
         }
     }
 
     @Composable
     private fun SpeedCard() = SettingCard {
-        SpeedRow("Download", down, MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
-        SpeedRow("Upload", up, MaterialTheme.colorScheme.tertiary)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (useSingleDashboardColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeedRateTile("Download", down, Icons.Default.ArrowDownward, N2K02DashboardTone.INFO, Modifier.fillMaxWidth())
+                    SpeedRateTile("Upload", up, Icons.Default.ArrowUpward, N2K02DashboardTone.GOOD, Modifier.fillMaxWidth())
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpeedRateTile("Download", down, Icons.Default.ArrowDownward, N2K02DashboardTone.INFO, Modifier.weight(1f))
+                SpeedRateTile("Upload", up, Icons.Default.ArrowUpward, N2K02DashboardTone.GOOD, Modifier.weight(1f))
+            }
+        }
         if (readings.size > 1) {
             val peakText = SpeedMeter.format(readings.peak, byteUnits)
             LaunchedEffect(readings.usedRust) {
@@ -502,6 +520,30 @@ class MainActivity : ComponentActivity() {
             SpeedGraph(readings, peakText)
             Spacer(Modifier.height(6.dp))
             LabelWithValue("Recent peak", peakText)
+        }
+    }
+
+    @Composable
+    private fun SpeedRateTile(label: String, value: String,
+                              icon: androidx.compose.ui.graphics.vector.ImageVector,
+                              tone: N2K02DashboardTone, modifier: Modifier) {
+        val theme = MaterialTheme.colorScheme
+        Surface(
+            modifier = modifier,
+            color = theme.surfaceContainerHigh,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, theme.outlineVariant),
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(icon, null, tint = tone.colorsFor(theme.surfaceContainerHigh).surfaceInk,
+                        modifier = Modifier.size(18.dp))
+                    Text(label, style = MaterialTheme.typography.labelLarge)
+                }
+                Text(value, style = MaterialTheme.typography.headlineSmall,
+                    color = tone.colorsFor(theme.surfaceContainerHigh).surfaceInk)
+            }
         }
     }
 
@@ -524,9 +566,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         SettingCard {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                DataPeriod("Used today", dataUse?.today, Modifier.weight(1f))
-                DataPeriod("Used this month", dataUse?.month, Modifier.weight(1f))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (useSingleDashboardColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DataPeriod("Used today", dataUse?.today, Modifier.fillMaxWidth())
+                        DataPeriod("Used this month", dataUse?.month, Modifier.fillMaxWidth())
+                    }
+                } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DataPeriod("Used today", dataUse?.today, Modifier.weight(1f))
+                    DataPeriod("Used this month", dataUse?.month, Modifier.weight(1f))
+                }
             }
         }
     }
@@ -551,7 +600,7 @@ class MainActivity : ComponentActivity() {
         val period = screenOff
         val unusual = period?.unusual == true
         val scheme = MaterialTheme.colorScheme
-        SettingCard(containerColor = if (unusual) scheme.errorContainer else scheme.surfaceContainerHighest) {
+        SettingCard(containerColor = if (unusual) scheme.errorContainer else scheme.surfaceContainerLow) {
             totalBytes?.let { LabelWithValue("Data since your phone started", DataText.bytes(it)) }
             if (period != null) {
                 Spacer(Modifier.height(8.dp))
@@ -570,16 +619,6 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(12.dp))
                 FilledTonalButton(onClick = ::openDataUsage) { Text("See which apps") }
             }
-        }
-    }
-
-    @Composable
-    private fun SpeedRow(label: String, value: String, color: Color) {
-        val arrow = if (label == "Download") "↓" else "↑"
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            Text(arrow, style = MaterialTheme.typography.displaySmall, color = color)
-            Text(value, style = MaterialTheme.typography.displaySmall, color = color)
         }
     }
 
