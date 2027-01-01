@@ -326,14 +326,14 @@ object SpeedOverlay {
         val h = bounds?.height() ?: ctx.resources.displayMetrics.heightPixels
         if (w <= 0 || h <= 0) return false
         val cutout = if (Build.VERSION.SDK_INT >= 28) v.rootWindowInsets?.displayCutout else null
-        val left = cutout?.safeInsetLeft ?: 0
-        val right = cutout?.safeInsetRight ?: 0
+        val left = if (Build.VERSION.SDK_INT >= 28) cutout?.safeInsetLeft ?: 0 else 0
+        val right = if (Build.VERSION.SDK_INT >= 28) cutout?.safeInsetRight ?: 0 else 0
         val maxWidth = (w - left - right).coerceAtLeast(1)
         if (v.maxWidth != maxWidth) v.maxWidth = maxWidth
         val rowHeight = statusBarHeight(ctx).coerceIn(1, h)
         val textWidth = kotlin.math.ceil(v.paint.measureText(v.text.toString()).toDouble())
             .toInt().coerceIn(1, maxWidth)
-        val topCutout = cutout?.boundingRects?.firstOrNull { it.top == 0 && it.bottom > 0 }
+        val topCutout = if (Build.VERSION.SDK_INT >= 28) cutout?.boundingRects?.firstOrNull { it.top == 0 && it.bottom > 0 } else null
         val placement = MeterVisibility.placement(w, h, textWidth, rowHeight,
             Prefs.position(ctx), (Prefs.verticalDp(ctx) * ctx.resources.displayMetrics.density).toInt(),
             left, right, topCutout?.left ?: 0, topCutout?.right ?: 0, topCutout?.bottom ?: 0)

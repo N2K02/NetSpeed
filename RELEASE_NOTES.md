@@ -1,10 +1,9 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-287 -->
+<!-- Compared with: experimental-pr-63-run-288 -->
 
-- Improved: The live speed meter stays visible over ordinary fullscreen videos and games without intercepting touches.
-- Fixed: The meter remains inside the display when rotating or moving near a cutout, while screen-off sampling stays paused.
+- Changed: Completed Android 8/8.1 compatibility verification for display cutouts; fullscreen meter and touch-through behavior are unchanged.
 
 ## Stable
 <!-- Compared with: v7.6 -->
