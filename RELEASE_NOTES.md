@@ -1,9 +1,9 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-290 -->
+<!-- Compared with: experimental-pr-63-run-291 -->
 
-- Improved: Update status cards now use neutral surfaces while action buttons follow Android’s system accent.
+- Changed: On-demand daily usage counters are validated and ranked in a single Rust batch.
 
 ## Stable
 <!-- Compared with: v7.6 -->
