@@ -51,6 +51,9 @@ object SpeedOverlay {
 
     private val refresh = AdaptiveRefresh()
     private var reportedPacing = false
+    private val display = RateDisplay()
+    private val renderReading: (String, String) -> Unit = ::show
+    private var reportedDisplay = false
     private var lastReading = SpeedMeter.Reading(0.0, 0.0)
     private var byteUnits = false
     private var cadence: MeterCadence? = null
@@ -79,6 +82,10 @@ object SpeedOverlay {
             }
             lastReading = r
             showLastReading()
+            if (!reportedDisplay && display.usedRust) {
+                reportedDisplay = true
+                AppLog.add("METER", "DISPLAY_ENGINE rust")
+            }
             if (r.available) {
                 history.add(r.downBps, r.upBps)
                 onReading?.invoke()
@@ -159,6 +166,8 @@ object SpeedOverlay {
         meter = SpeedMeter(ctx)
         measurementTicks = 0L
         reportedPacing = false
+        reportedDisplay = false
+        display.reset()
         cadence = readCadence(ctx)
         byteUnits = Prefs.byteUnits(ctx)
         lastReading = SpeedMeter.Reading(0.0, 0.0)
@@ -277,7 +286,7 @@ object SpeedOverlay {
     }
 
     private fun showLastReading() =
-        show(SpeedMeter.format(lastReading.downBps, byteUnits), SpeedMeter.format(lastReading.upBps, byteUnits))
+        display.update(lastReading.downBps, lastReading.upBps, byteUnits, renderReading)
 
     private var placedForWidth = 0
     private const val FIRST_READING_MS = 1_000L

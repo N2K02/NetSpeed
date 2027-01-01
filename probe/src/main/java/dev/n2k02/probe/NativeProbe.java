@@ -39,6 +39,10 @@ public final class NativeProbe extends Instrumentation {
             double[] snap=(double[])graph.invoke(null,new double[]{100000,200000,300000},new double[]{0,400000,500000},1,3);
             check(java.util.Arrays.equals(snap,new double[]{500000,0.4,0.8,0.6,1.0,0.2,0.0}),"wrapped native graph");
             check(graph.invoke(null,new double[]{1},new double[]{1},1,1)==null,"bad ring index");
+            java.lang.reflect.Method display=bridge.getMethod("displayNative",double.class,double.class,boolean.class);
+            check((Long)display.invoke(null,1000.0,999500.0,false)==((9L<<31)|10),"batched display rounding");
+            check((Long)display.invoke(null,Double.NaN,0.0,true)==3L,"unknown remains distinct from zero");
+            check((Long)display.invoke(null,-1.0,0.0,true)==-1L,"invalid display rejected");
             // Existing shared consumer rules preserve the actual private JNI entry. This
             // separate signed probe exercises it without adding a test hook to production.
             Class<?> scanner=Class.forName("dev.n2k02.updater.NativeMetadataScanner",true,loader);

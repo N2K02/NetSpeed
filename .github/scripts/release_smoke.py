@@ -160,8 +160,8 @@ def expect_passive_arne():
         pacing = adb("logcat", "-d", "-s", "NetSpeed-METER:D", check=False)
         if ("event=passive_backend native_symbol=ready" in logs
                 and "event=passive_meter source=android_total_counters estimate=true state=" in logs
-                and "PACING_ENGINE rust" in pacing and "GRAPH_ENGINE rust" in pacing):
-            print("ok: actual passive ARNE sample, Rust adaptive pacing and native graph in minified app")
+                and "PACING_ENGINE rust" in pacing and "DISPLAY_ENGINE rust" in pacing and "GRAPH_ENGINE rust" in pacing):
+            print("ok: actual passive ARNE sample, Rust adaptive pacing, native display plan and native graph in minified app")
             return
         time.sleep(1)
     raise SystemExit("minified app did not emit passive ARNE reading/native readiness")

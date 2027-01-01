@@ -184,3 +184,55 @@ mod graph_tests{
         assert!(!graph_snapshot(&[0.;513],&[0.;513],0,1,&mut out));
     }
 }
+
+// Two actual live rates -> one packed semantic display key. The managed
+// overlay caches these keys, so repeated rounded values allocate no strings.
+// No JNI per direction and no retained native state, strings or Android views.
+fn rounded_positive(x:f64)->u64{
+    let floor=x as u64;
+    floor + u64::from(x-floor as f64>=0.5)
+}
+fn display_code(bps:f64, bytes:bool)->Option<u32>{
+    if !bps.is_finite(){return Some(0);}
+    // Negative/corrupt or fantastically large values keep the Kotlin fallback.
+    if !(0.0..=1e12).contains(&bps){return None;}
+    let (value,tag)=if bytes{
+        let kb=rounded_positive(bps/8000.0);
+        if kb<1000{(kb,3)}else{
+            let tenths=rounded_positive(bps/800000.0);
+            if tenths<100{(tenths,5)}else{((tenths+5)/10,4)}
+        }
+    }else{
+        let kb=rounded_positive(bps/1000.0);
+        if kb<1000{(kb,1)}else{(rounded_positive(bps/1000000.0),2)}
+    };
+    if value>0x0fff_ffff{return None;}
+    Some(((value as u32)<<3)|tag)
+}
+#[no_mangle]
+pub extern "C" fn netspeed_display(down:f64,up:f64,bytes:bool)->i64{
+    match (display_code(down,bytes),display_code(up,bytes)){
+        (Some(d),Some(u))=>((d as i64)<<31)|u as i64,
+        _=>-1
+    }
+}
+#[cfg(test)]
+mod display_tests{
+    use super::*;
+    #[test]fn exact_units_and_half_boundaries(){
+        assert_eq!(display_code(499.99999999999994,false),Some(1));
+        assert_eq!(display_code(500.,false),Some(9));
+        assert_eq!(display_code(999_500.,false),Some(10));
+        assert_eq!(display_code(7_996_000.,true),Some((10<<3)|5));
+        assert_eq!(display_code(79_600_000.,true),Some((10<<3)|4));
+        assert_eq!(display_code(f64::NAN,true),Some(0));
+        assert_eq!(display_code(-1.,true),None);
+        assert_eq!(netspeed_display(-1.,0.,false),-1);
+        assert_eq!(netspeed_display(1000.,999500.,false),(9i64<<31)|10);
+    }
+    #[test]fn large_and_unknown_are_bounded(){
+        assert!(display_code(1e12,true).is_some());
+        assert!(display_code(1e12+1.,true).is_none());
+        assert_eq!(display_code(f64::INFINITY,false),Some(0));
+    }
+}

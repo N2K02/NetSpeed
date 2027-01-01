@@ -8,7 +8,6 @@ import android.os.SystemClock
 import android.util.Log
 import dev.n2k02.networkcore.ArnePassiveMeter
 import dev.n2k02.networkcore.ArnePassiveDiagnostics
-import kotlin.math.roundToLong
 
 /**
  * Measures how much internet speed the whole phone is using right now.
@@ -99,17 +98,7 @@ class SpeedMeter(context: Context) {
          * Below 1000 Kb it shows Kb, from there on Mb. With [bytes] it shows KB and MB per
          * second, with one decimal below 10 MB because a megabyte is eight times coarser.
          */
-        fun format(bitsPerSec: Double, bytes: Boolean = false): String {
-            if (!bitsPerSec.isFinite()) return "–"
-            if (bytes) {
-                val kilobytes = (bitsPerSec / 8_000.0).roundToLong()
-                if (kilobytes < 1000) return "$kilobytes KB"
-                val tenths = (bitsPerSec / 800_000.0).roundToLong()
-                return if (tenths < 100) "${tenths / 10}.${tenths % 10} MB" else "${(tenths / 10.0).roundToLong()} MB"
-            }
-            val kb = (bitsPerSec / 1000.0).roundToLong()
-            if (kb < 1000) return "$kb Kb"
-            return "${(bitsPerSec / 1_000_000.0).roundToLong()} Mb"
-        }
+        fun format(bitsPerSec: Double, bytes: Boolean = false): String =
+            RateDisplay.managed(bitsPerSec, bytes)
     }
 }

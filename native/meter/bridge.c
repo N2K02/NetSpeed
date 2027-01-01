@@ -44,3 +44,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_netspeed_app_NativeMeter_graphNative(JNI
     if(out)(*env)->SetDoubleArrayRegion(env,out,0,(jsize)len,result);
     return out;
 }
+
+extern int64_t netspeed_display(double,double,bool);
+JNIEXPORT jlong JNICALL Java_com_netspeed_app_NativeMeter_displayNative(JNIEnv *env,jclass cls,jdouble down,jdouble up,jboolean bytes){
+    (void)env;(void)cls;return netspeed_display(down,up,bytes==JNI_TRUE);
+}
