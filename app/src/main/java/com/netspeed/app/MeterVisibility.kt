@@ -18,23 +18,6 @@ internal object MeterVisibility {
         cutoutLeft: Int = 0, cutoutRight: Int = 0, cutoutBottom: Int = 0,
     ): Placement {
         if (width <= 0 || height <= 0) return Placement(0, 0)
-        if(NativeMeter.AVAILABLE){
-            val packed=try{NativeMeter.placementNative(width,height,textWidth,rowHeight,position,vertical,
-                leftInset,rightInset,cutoutLeft,cutoutRight,cutoutBottom)}
-                catch(_:LinkageError){-1L} catch(_:SecurityException){-1L}
-            val x=(packed ushr 32).toInt()
-            val y=packed.toInt()
-            if(packed>=0L&&x in 0 until width&&y in 0 until height)return Placement(x,y)
-        }
-        return placementManaged(width,height,textWidth,rowHeight,position,vertical,leftInset,rightInset,
-            cutoutLeft,cutoutRight,cutoutBottom)
-    }
-
-    internal fun placementManaged(
-        width:Int,height:Int,textWidth:Int,rowHeight:Int,position:Int,vertical:Int,leftInset:Int,rightInset:Int,
-        cutoutLeft:Int,cutoutRight:Int,cutoutBottom:Int,
-    ):Placement {
-        if (width <= 0 || height <= 0) return Placement(0, 0)
         val left = leftInset.coerceIn(0, width - 1)
         val right = (width - rightInset.coerceIn(0, width - left - 1))
         val content = textWidth.coerceIn(1, right - left)

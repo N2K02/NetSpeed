@@ -36,6 +36,15 @@ class MeterVisibilityTest {
             MeterVisibility.placement(1000, 2000, 130, 40, 500, 10000, 0, 0))
     }
 
+    @Test fun extremeGeometryRetainsCheckedBoundsWithoutNative() {
+        assertEquals(MeterVisibility.Placement(0,0),MeterVisibility.placement(0,1,1,1,0,0,0,0))
+        assertEquals(MeterVisibility.Placement(0,0),MeterVisibility.placement(1,-1,1,1,0,0,0,0))
+        assertEquals(MeterVisibility.Placement(0,Int.MAX_VALUE-1),
+            MeterVisibility.placement(Int.MAX_VALUE,Int.MAX_VALUE,1,1,1000,Int.MAX_VALUE,0,0))
+        assertEquals(MeterVisibility.Placement(0,0),
+            MeterVisibility.placement(1,1,Int.MIN_VALUE,Int.MIN_VALUE,Int.MIN_VALUE,Int.MIN_VALUE,Int.MAX_VALUE,Int.MAX_VALUE))
+    }
+
     @Test fun centerNotchMovesOnlyOverlappingMeterBelowCutout() {
         assertEquals(MeterVisibility.Placement(440, 60),
             MeterVisibility.placement(1000, 2000, 130, 40, 560, 0, 0, 0, 450, 550, 60))

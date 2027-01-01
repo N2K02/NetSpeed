@@ -1,9 +1,9 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-296 -->
+<!-- Compared with: experimental-pr-63-run-297 -->
 
-- Improved: Native daily app usage selects the five highest-usage apps without sorting every aggregated UID twice; ties retain the same ordering.
+- Improved: Removed redundant native calls for counter arithmetic and overlay positioning while preserving checked results and cutout handling.
 
 ## Stable
 <!-- Compared with: v7.6 -->

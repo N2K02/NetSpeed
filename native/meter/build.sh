@@ -59,9 +59,18 @@ build_abi() {
         grep 'Java_com_netspeed_app_NativeMeter_graphNative$'
     "$bin/llvm-nm" -D "$out/$abi/libnetspeed_meter.so" |\
         grep 'Java_com_netspeed_app_NativeMeter_displayNative$'
-    for symbol in tickNative counterTotalNative counterIntervalNative; do
+    for symbol in tickNative topUsageNative topRawUsageNative; do
         "$bin/llvm-nm" -D "$out/$abi/libnetspeed_meter.so" | grep "Java_com_netspeed_app_NativeMeter_${symbol}$"
     done
+    if "$bin/llvm-nm" -D "$out/$abi/libnetspeed_meter.so" | grep -E 'Java_com_netspeed_app_NativeMeter_(counterTotalNative|counterIntervalNative|placementNative)
+# Preserve the previous universal APK's Android ABI coverage, including 32-bit.
+build_abi arm64-v8a aarch64-linux-android aarch64-linux-android
+build_abi armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi
+build_abi x86_64 x86_64-linux-android x86_64-linux-android
+build_abi x86 i686-linux-android i686-linux-android
+; then
+        echo 'Unexpected redundant JNI export' >&2; exit 1
+    fi
 }
 # Preserve the previous universal APK's Android ABI coverage, including 32-bit.
 build_abi arm64-v8a aarch64-linux-android aarch64-linux-android

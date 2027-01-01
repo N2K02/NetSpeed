@@ -42,22 +42,28 @@ class NativeTickPolicyTest {
         assertArrayEquals(LongArray(5){-1},invalid)
         assertFalse(NativeMeter.tickNative(LongArray(4),1000,0.0,0.0,false,false,true,0))
     }
-    @Test fun completedScreenOffAccountingMatchesFallbackIncludingOverflowAndReset(){
-        requireNative()
-        val a=ScreenOffSession(false);val b=ScreenOffSession()
-        val rng=Random(43)
-        repeat(1000){ i->
-            val v=i%2==0
-            val before=SpeedMeter.Counter(rng.nextLong(10000),v)
-            val after=SpeedMeter.Counter(rng.nextLong(100000),if(i%7==0)!v else v)
-            a.begin(100,before);b.begin(100,before)
-            val end=if(i%3==0)900 else 900000
-            assertEquals(a.finish(end.toLong(),after),b.finish(end.toLong(),after))
-            assertFalse(b.pending);assertNull(b.finish(end.toLong(),after))
+    @Test fun screenOffAccountingRejectsInvalidIntervalsAndOverflowWithoutNative() {
+        val session=ScreenOffSession()
+        fun period(before:Long,after:Long,from:Long,to:Long,bv:Boolean=false,av:Boolean=false):ScreenOffPeriod? {
+            session.begin(from,SpeedMeter.Counter(before,bv))
+            val result=session.finish(to,SpeedMeter.Counter(after,av))
+            assertFalse(session.pending)
+            assertNull(session.finish(to,SpeedMeter.Counter(after,av)))
+            return result
         }
-        for ((rx,tx) in listOf(0L to 0L,1L to 2L,-1L to 2L,Long.MAX_VALUE to 1L,Long.MAX_VALUE-2 to 2L)) {
-            assertEquals(CounterAccounting.total(rx,tx,false),CounterAccounting.total(rx,tx,true))
-        }
+        assertEquals(ScreenOffPeriod(600000,401,false),period(100,501,0,600000))
+        assertEquals(ScreenOffPeriod(600000,200,false),period(100,501,0,600000,true,true))
+        assertNull(period(100,501,0,599999))
+        assertNull(period(501,100,0,600000))
+        assertNull(period(100,501,0,600000,false,true))
+        assertNull(period(-1,501,0,600000))
+        assertNull(period(0,1,-1,600000))
+        assertNull(period(0,1,600000,0))
+        assertEquals(0L,CounterAccounting.total(0,0))
+        assertEquals(30L,CounterAccounting.total(10,20))
+        assertEquals(Long.MAX_VALUE,CounterAccounting.total(Long.MAX_VALUE-2,2))
+        assertNull(CounterAccounting.total(-1,1))
+        assertNull(CounterAccounting.total(1,-1))
         assertNull(CounterAccounting.total(Long.MAX_VALUE,1))
     }
 
@@ -86,23 +92,6 @@ class NativeTickPolicyTest {
         assertNull(NativeMeter.topRawUsageNative(LongArray(4),8))
         assertNull(NativeMeter.topRawUsageNative(LongArray(4),3))
         assertArrayEquals(LongArray(0),NativeMeter.topRawUsageNative(LongArray(4),0))
-    }
-
-    @Test fun overlayPlacementNativeMatchesManagedAcrossExtremeAndOrdinaryGeometry(){
-        requireNative()
-        val rng=Random(517)
-        repeat(5000){i->
-            val args=if(i%3==0)IntArray(11){rng.nextInt()}else intArrayOf(
-                rng.nextInt(1,10000),rng.nextInt(1,10000),rng.nextInt(-10,10000),
-                rng.nextInt(-10,10000),rng.nextInt(-1000,2000),rng.nextInt(-100,10000),
-                rng.nextInt(-10,10000),rng.nextInt(-10,10000),rng.nextInt(-10,10000),
-                rng.nextInt(-10,10000),rng.nextInt(-10,10000))
-            val (a,b,c,d,e)=args
-            val expected=MeterVisibility.placementManaged(a,b,c,d,e,args[5],args[6],args[7],args[8],args[9],args[10])
-            val packed=NativeMeter.placementNative(a,b,c,d,e,args[5],args[6],args[7],args[8],args[9],args[10])
-            assertEquals(expected,MeterVisibility.Placement((packed ushr 32).toInt(),packed.toInt()))
-            assertEquals(expected,MeterVisibility.placement(a,b,c,d,e,args[5],args[6],args[7],args[8],args[9],args[10]))
-        }
     }
 
     @Test fun compareActualJniCallsAndAllocations() {

@@ -259,18 +259,6 @@ pub unsafe extern "C" fn netspeed_tick(state:*mut i64,len:usize,chosen:i64,down:
     if state.is_null()||len!=5{return false;}
     tick_plan(unsafe{&mut *state.cast::<[i64;5]>()},chosen,down,up,bytes,saver,automatic,now)
 }
-// Valid cumulative counter arithmetic, no fabricated zero on unsupported,
-// reset, overflow or incompatible VPN accounting mode.
-#[no_mangle]
-pub extern "C" fn netspeed_counter_total(rx:i64,tx:i64)->i64{
-    if rx<0||tx<0{return -1;}rx.checked_add(tx).unwrap_or(-1)
-}
-#[no_mangle]
-pub extern "C" fn netspeed_counter_interval(before:i64,after:i64,start:i64,end:i64,before_vpn:bool,after_vpn:bool)->i64{
-    if before<0||after<before||start<0||end<start||end-start<600_000||before_vpn!=after_vpn{return -1;}
-    let delta=after-before;
-    if after_vpn{delta/2}else{delta}
-}
 #[cfg(test)]
 mod tick_tests{
     use super::*;
@@ -289,16 +277,7 @@ mod tick_tests{
         let saved=a;assert!(!tick_plan(&mut a,0,0.0,0.0,false,false,true,now));assert_eq!(saved,a);
         assert!(!tick_plan(&mut a,1000,-1.0,0.0,false,false,true,now));assert_eq!(saved,a);
     }
-    #[test]fn accounting_refuses_reset_and_overflow(){
-        assert_eq!(netspeed_counter_total(10,20),30);
-        assert_eq!(netspeed_counter_total(i64::MAX,1),-1);
-        assert_eq!(netspeed_counter_total(-1,1),-1);
-        assert_eq!(netspeed_counter_interval(100,501,0,600000,true,true),200);
-        assert_eq!(netspeed_counter_interval(100,501,0,600000,false,false),401);
-        assert_eq!(netspeed_counter_interval(501,100,0,600000,false,false),-1);
-        assert_eq!(netspeed_counter_interval(100,501,0,599999,false,false),-1);
-        assert_eq!(netspeed_counter_interval(100,501,0,600000,false,true),-1);
-    }
+
 }
 
 // Each row is [uid, wifi bytes, mobile bytes]. NetworkStats summaries
@@ -436,43 +415,5 @@ mod raw_usage_tests {
         }
         assert_eq!(rank_raw_usage(&mut [1,2,3]), None);
         assert_eq!(rank_raw_usage(&mut [1,i64::MAX,0,0,1,1,0,1]), None);
-    }
-}
-
-
-// Physical window geometry only. Android retains ownership of the overlay,
-// platform-reported insets, touch opacity and window flags.
-#[no_mangle]
-pub extern "C" fn netspeed_placement(width:i32,height:i32,text_width:i32,row_height:i32,
-    position:i32,vertical:i32,left_inset:i32,right_inset:i32,cutout_left:i32,
-    cutout_right:i32,cutout_bottom:i32)->i64 {
-    if width<=0||height<=0{return 0;}
-    let left=left_inset.clamp(0,width-1);
-    let right=width-right_inset.clamp(0,width-left-1);
-    let content=text_width.clamp(1,right-left);
-    let row=row_height.clamp(1,height);
-    let desired=((width as i64)*(position.clamp(0,1000) as i64)/1000) as i32;
-    let end=desired.clamp(left+content,right);
-    let mut y=vertical.clamp(0,height-row);
-    if cutout_bottom>y&&end>cutout_left&&end-content<cutout_right{
-        y=cutout_bottom.clamp(0,height-row);
-    }
-    (((width-end) as i64)<<32)|(y as i64)
-}
-#[cfg(test)]
-mod placement_tests{
-    use super::*;
-    fn unpack(v:i64)->(i32,i32){((v>>32) as i32,v as i32)}
-    #[test]fn edges_and_cutout(){
-        assert_eq!(unpack(netspeed_placement(1000,2000,130,40,0,0,50,60,0,0,0)),(820,0));
-        assert_eq!(unpack(netspeed_placement(1000,2000,130,40,1000,10,50,60,0,0,0)),(60,10));
-        assert_eq!(unpack(netspeed_placement(1000,2000,130,40,560,0,0,0,450,550,60)),(440,60));
-        assert_eq!(unpack(netspeed_placement(1000,2000,130,40,800,0,0,0,450,550,60)),(200,0));
-    }
-    #[test]fn extreme_dimensions_and_invalid_inputs(){
-        assert_eq!(netspeed_placement(0,1,1,1,0,0,0,0,0,0,0),0);
-        assert_eq!(netspeed_placement(1,-1,1,1,0,0,0,0,0,0,0),0);
-        assert_eq!(unpack(netspeed_placement(i32::MAX,i32::MAX,1,1,1000,i32::MAX,0,0,0,0,0)),(0,i32::MAX-1));
-        assert_eq!(unpack(netspeed_placement(1,1,i32::MIN,i32::MIN,i32::MIN,i32::MIN,i32::MAX,i32::MAX,0,0,0)),(0,0));
     }
 }

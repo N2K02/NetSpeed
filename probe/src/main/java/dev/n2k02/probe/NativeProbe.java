@@ -51,11 +51,10 @@ public final class NativeProbe extends Instrumentation {
             check((Boolean)tick.invoke(null,combined,1000L,0.0,0.0,false,true,false,1000L)&&combined[0]==-1L&&combined[4]==1000L,"manual reset");
             long[] saved=combined.clone();
             check(!(Boolean)tick.invoke(null,combined,0L,0.0,0.0,false,false,true,1000L)&&java.util.Arrays.equals(saved,combined),"invalid tick transactional");
-            java.lang.reflect.Method total=bridge.getMethod("counterTotalNative",long.class,long.class);
-            check((Long)total.invoke(null,Long.MAX_VALUE,1L)==-1L,"counter total overflow");
-            java.lang.reflect.Method interval=bridge.getMethod("counterIntervalNative",long.class,long.class,long.class,long.class,boolean.class,boolean.class);
-            check((Long)interval.invoke(null,100L,501L,0L,600000L,true,true)==200L,"completed VPN window");
-            check((Long)interval.invoke(null,100L,501L,0L,600000L,true,false)==-1L,"incomparable VPN window");
+            for (java.lang.reflect.Method method : bridge.getDeclaredMethods()) {
+                String name=method.getName();
+                check(!name.equals("counterTotalNative")&&!name.equals("counterIntervalNative")&&!name.equals("placementNative"),"no duplicate arithmetic JNI");
+            }
             // Existing shared consumer rules preserve the actual private JNI entry. This
             // separate signed probe exercises it without adding a test hook to production.
             Class<?> scanner=Class.forName("dev.n2k02.updater.NativeMetadataScanner",true,loader);

@@ -63,15 +63,6 @@ JNIEXPORT jboolean JNICALL Java_com_netspeed_app_NativeMeter_tickNative(JNIEnv *
     (*env)->SetLongArrayRegion(env,state,0,5,copy);
     return (*env)->ExceptionCheck(env)?JNI_FALSE:JNI_TRUE;
 }
-extern int64_t netspeed_counter_total(int64_t,int64_t);
-JNIEXPORT jlong JNICALL Java_com_netspeed_app_NativeMeter_counterTotalNative(JNIEnv *env,jclass cls,jlong rx,jlong tx){
-    (void)env;(void)cls;return netspeed_counter_total(rx,tx);
-}
-extern int64_t netspeed_counter_interval(int64_t,int64_t,int64_t,int64_t,bool,bool);
-JNIEXPORT jlong JNICALL Java_com_netspeed_app_NativeMeter_counterIntervalNative(JNIEnv *env,jclass cls,jlong before,jlong after,jlong start,jlong end,jboolean bv,jboolean av){
-    (void)env;(void)cls;return netspeed_counter_interval(before,after,start,end,bv==JNI_TRUE,av==JNI_TRUE);
-}
-
 extern int32_t netspeed_top_usage(int64_t *, size_t);
 JNIEXPORT jlongArray JNICALL Java_com_netspeed_app_NativeMeter_topUsageNative(
     JNIEnv *env, jclass cls, jlongArray rows) {
@@ -114,13 +105,4 @@ JNIEXPORT jlongArray JNICALL Java_com_netspeed_app_NativeMeter_topRawUsageNative
     }
     free(copy);
     return out;
-}
-
-
-extern int64_t netspeed_placement(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t);
-JNIEXPORT jlong JNICALL Java_com_netspeed_app_NativeMeter_placementNative(
-    JNIEnv*env,jclass cls,jint width,jint height,jint text,jint row,jint position,jint vertical,
-    jint left,jint right,jint cutout_left,jint cutout_right,jint cutout_bottom){
-    (void)env;(void)cls;
-    return netspeed_placement(width,height,text,row,position,vertical,left,right,cutout_left,cutout_right,cutout_bottom);
 }
