@@ -180,6 +180,34 @@ def guard_marker(marker, timeout=30):
     raise SystemExit("Missing actual production guard " + marker)
 
 
+def assert_neutral_updater_panel():
+    titles={"Check for updates","Checking for updates","You're up to date","New update available",
+            "Downloading update","Ready to install","Installation permission needed","Update needs attention"}
+    def visible_titles():
+        return [n for n in nodes() if n.get("text","") in titles]
+    candidates=visible_titles()
+    # The Experimental switch may have scrolled the status card out of view.
+    # Bring the original card back into the viewport, never accept a global fill.
+    for _ in range(3):
+        if candidates: break
+        frame=adb("exec-out","screencap",binary=True)
+        width,height=struct.unpack_from("<II",frame)
+        adb("shell","input","swipe",str(width//2),str(height//3),
+            str(width//2),str(height*3//4),"300")
+        time.sleep(1)
+        candidates=visible_titles()
+    data=adb("exec-out","screencap",binary=True);w,h=struct.unpack_from("<II",data);raw=data[-w*h*4:]
+    for node in candidates:
+        a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
+        if not (0<=a<c<=w and 0<=b<d<=h): continue
+        count=sum(raw[(y*w+x)*4:(y*w+x)*4+3]==bytes((37,37,37))
+                  for y in range(b,d) for x in range(a,c))
+        if count >= (c-a)*(d-b)*.20:
+            print(f"Actual updater panel neutral #252525: {node.get('text')} {count} pixels")
+            return
+    raise SystemExit("Actual dark updater status panel is not the neutral host raised surface")
+
+
 def system_palettes():
     original = shell("settings get secure theme_customization_overlay_packages").strip()
     tap("Settings")
@@ -194,6 +222,7 @@ def system_palettes():
     def capture(mode, seed, previous, name):
         payload=json.dumps({"android.theme.customization.system_palette":seed,"android.theme.customization.theme_style":"TONAL_SPOT"})
         shell("settings put secure theme_customization_overlay_packages "+shlex.quote(payload))
+        time.sleep(5)
         end=time.monotonic()+45
         while time.monotonic()<end:
             primary,selected=platform("primary",mode),platform("secondary_container",mode)
@@ -361,6 +390,7 @@ for number, path in enumerate(CONFIG["pages"], start=2):
         time.sleep(4)
         wait_for("Experimental updates", scroll=True)
         screenshot("updater-dark")
+        assert_neutral_updater_panel()
         shell("cmd uimode night no")
         time.sleep(4)
 

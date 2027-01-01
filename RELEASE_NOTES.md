@@ -1,10 +1,9 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-289 -->
+<!-- Compared with: experimental-pr-63-run-290 -->
 
-- Improved: Android system accent and selected-state colors adapt to the current theme, with neutral dark cards and unchanged customizable floating meter.
-- Added: Optional verified Shizuku automatic updates only when NetSpeed's meter, service and pending work are stopped.
+- Improved: Update status cards now use neutral surfaces while action buttons follow Android’s system accent.
 
 ## Stable
 <!-- Compared with: v7.6 -->
