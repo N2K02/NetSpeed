@@ -61,6 +61,33 @@ class NativeTickPolicyTest {
         assertNull(CounterAccounting.total(Long.MAX_VALUE,1))
     }
 
+    @Test fun batchedRawUsageMatchesExistingRanking() {
+        requireNative()
+        val rng=Random(314)
+        repeat(200) { round ->
+            val n=if(round==0) 8192 else rng.nextInt(300)
+            val raw=LongArray(n*4+4) { -999L }
+            val old=LongArray(n*3)
+            repeat(n) { i ->
+                val uid=rng.nextInt(-3,60).toLong()
+                val rx=rng.nextLong(1_000_000)
+                val tx=rng.nextLong(1_000_000)
+                val mobile=rng.nextBoolean()
+                raw[4*i]=uid;raw[4*i+1]=rx;raw[4*i+2]=tx
+                raw[4*i+3]=if(mobile)1L else 0L
+                old[3*i]=uid;old[3*i+1]=if(mobile)0L else rx+tx
+                old[3*i+2]=if(mobile)rx+tx else 0L
+            }
+            assertArrayEquals(NativeMeter.topUsageNative(old),NativeMeter.topRawUsageNative(raw,n*4))
+        }
+        assertNull(NativeMeter.topRawUsageNative(longArrayOf(1,-1,0,0),4))
+        assertNull(NativeMeter.topRawUsageNative(longArrayOf(-4,Long.MAX_VALUE,1,0),4))
+        assertNull(NativeMeter.topRawUsageNative(longArrayOf(1,0,0,2),4))
+        assertNull(NativeMeter.topRawUsageNative(LongArray(4),8))
+        assertNull(NativeMeter.topRawUsageNative(LongArray(4),3))
+        assertArrayEquals(LongArray(0),NativeMeter.topRawUsageNative(LongArray(4),0))
+    }
+
     @Test fun compareActualJniCallsAndAllocations() {
         requireNative()
         val bean=ManagementFactory.getThreadMXBean()

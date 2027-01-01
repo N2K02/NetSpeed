@@ -356,3 +356,53 @@ mod usage_tests {
         assert_eq!(rank_usage(&mut [[0,i64::MAX,1]]), None);
     }
 }
+
+
+// Compact raw Android bucket counters in place, then reuse checked ranking.
+// Read the complete input row before writing its shorter output row.
+fn rank_raw_usage(data: &mut [i64]) -> Option<usize> {
+    if data.len() % 4 != 0 || data.len() / 4 > 8192 { return None; }
+    let count = data.len() / 4;
+    for i in 0..count {
+        let at = i * 4;
+        let (uid, rx, tx, route) = (data[at], data[at+1], data[at+2], data[at+3]);
+        if rx < 0 || tx < 0 || !(0..=1).contains(&route) { return None; }
+        let total = rx.checked_add(tx)?;
+        let target = i * 3;
+        data[target] = uid;
+        data[target+1] = if route == 0 { total } else { 0 };
+        data[target+2] = if route == 1 { total } else { 0 };
+    }
+    // SAFETY: the compact prefix has count contiguous aligned i64 triples.
+    let rows = unsafe { core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<[i64; 3]>(), count) };
+    rank_usage(rows).map(|n| n * 3)
+}
+
+/// # Safety
+/// data points to the JNI bridge's private writable, aligned len-i64 buffer.
+#[no_mangle]
+pub unsafe extern "C" fn netspeed_top_raw_usage(data: *mut i64, len: usize) -> i32 {
+    if data.is_null() || !data.is_aligned() || len > 4 * 8192 || len % 4 != 0 { return -1; }
+    let input = unsafe { core::slice::from_raw_parts_mut(data, len) };
+    rank_raw_usage(input).map_or(-1, |n| n as i32)
+}
+
+#[cfg(test)]
+mod raw_usage_tests {
+    use super::*;
+    #[test]
+    fn compact_and_rank_without_overwriting_unread_rows() {
+        let mut raw = [11,10,20,1,10,20,80,0,11,40,30,0,-4,1,8,0,8,0,0,1];
+        assert_eq!(rank_raw_usage(&mut raw), Some(6));
+        assert_eq!(&raw[..6], &[10,100,0,11,70,30]);
+        assert_eq!(rank_raw_usage(&mut []), Some(0));
+    }
+    #[test]
+    fn reject_invalid_bucket_even_for_ignored_uid() {
+        for mut raw in [[1,-1,0,0],[1,0,-1,1],[-4,i64::MAX,1,0],[1,2,3,2]] {
+            assert_eq!(rank_raw_usage(&mut raw), None);
+        }
+        assert_eq!(rank_raw_usage(&mut [1,2,3]), None);
+        assert_eq!(rank_raw_usage(&mut [1,i64::MAX,0,0,1,1,0,1]), None);
+    }
+}

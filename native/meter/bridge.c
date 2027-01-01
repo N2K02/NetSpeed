@@ -93,3 +93,25 @@ JNIEXPORT jlongArray JNICALL Java_com_netspeed_app_NativeMeter_topUsageNative(
     free(copy);
     return out;
 }
+
+
+extern int32_t netspeed_top_raw_usage(int64_t *, size_t);
+JNIEXPORT jlongArray JNICALL Java_com_netspeed_app_NativeMeter_topRawUsageNative(
+    JNIEnv *env, jclass cls, jlongArray rows, jint len) {
+    (void)cls;
+    if (!rows || len < 0 || len > 8192 * 4 || len % 4 ||
+        len > (*env)->GetArrayLength(env, rows)) return NULL;
+    if (!len) return (*env)->NewLongArray(env, 0);
+    jlong *copy = malloc((size_t)len * sizeof(jlong));
+    if (!copy) return NULL;
+    (*env)->GetLongArrayRegion(env, rows, 0, len, copy);
+    if ((*env)->ExceptionCheck(env)) { free(copy); return NULL; }
+    int32_t n = netspeed_top_raw_usage((int64_t *)copy, (size_t)len);
+    jlongArray out = NULL;
+    if (n >= 0 && n <= 15 && n % 3 == 0 && n <= len) {
+        out = (*env)->NewLongArray(env, n);
+        if (out && n) (*env)->SetLongArrayRegion(env, out, 0, n, copy);
+    }
+    free(copy);
+    return out;
+}

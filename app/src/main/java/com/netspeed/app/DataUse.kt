@@ -79,7 +79,7 @@ internal class DataUsage(context: Context) {
         return try {
             if (!allowed()) return null
             val service = app.getSystemService(NetworkStatsManager::class.java) ?: return null
-            val rows = LongArray(8192 * 3)
+            val rows = LongArray(8192 * 4)
             var size = 0
             val start = DataPeriods.startOfToday(now)
             val end = now.toInstant().toEpochMilli()
@@ -92,15 +92,15 @@ internal class DataUsage(context: Context) {
                     while (stats.hasNextBucket()) {
                         if (size == rows.size || !stats.getNextBucket(bucket)) return null
                         rows[size++] = bucket.uid.toLong()
-                        val bytes = CounterAccounting.total(bucket.rxBytes, bucket.txBytes) ?: return null
-                        rows[size++] = if (mobile) 0L else bytes
-                        rows[size++] = if (mobile) bytes else 0L
+                        rows[size++] = bucket.rxBytes
+                        rows[size++] = bucket.txBytes
+                        rows[size++] = if (mobile) 1L else 0L
                     }
                 } finally {
                     stats.close()
                 }
             }
-            if (allowed()) NativeMeter.topUsageNative(rows.copyOf(size)) else null
+            if (allowed()) NativeMeter.topRawUsageNative(rows, size) else null
         } catch (_: RuntimeException) { null }
           catch (_: LinkageError) { null }
     }
