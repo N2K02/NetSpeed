@@ -20,7 +20,7 @@ class NetSpeedForegroundServiceContractTest {
         assertTrue(service.contains("startForeground(NOTIFICATION_ID"))
         assertTrue(service.contains("return START_STICKY"))
         assertTrue(service.contains("stopForeground(STOP_FOREGROUND_REMOVE)"))
-        assertTrue(service.contains("if (!Prefs.enabled(this))"))
+        assertTrue(service.contains("if (serviceTicket == null || !Prefs.enabled(this))"))
         val start = service.substringAfter("override fun onStartCommand").substringBefore("override fun onDestroy")
         assertTrue("Promote before any early stop", start.indexOf("promoteToForeground()") < start.indexOf("stopSelf()"))
     }

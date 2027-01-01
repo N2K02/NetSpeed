@@ -10,8 +10,7 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> {
                 if (Prefs.startOnBoot(context)) {
-                    Prefs.setEnabled(context, true)
-                    start(context)
+                    if (Prefs.setEnabled(context, true)) start(context)
                 } else {
                     // The recovery job survives a reboot; it must not start the meter either.
                     Prefs.setEnabled(context, false)

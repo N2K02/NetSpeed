@@ -7,6 +7,9 @@ responding, closes, or does not show a page that the settings file names.
 """
 from reliability import baseline, ui_variant, quit_app
 import json
+import collections
+import shlex
+import struct
 import os
 from pathlib import Path
 import re
@@ -167,6 +170,60 @@ def expect_passive_arne():
     raise SystemExit("minified app did not emit passive ARNE reading/native readiness")
 
 
+def guard_marker(marker, timeout=30):
+    end = time.monotonic()+timeout
+    while time.monotonic()<end:
+        if marker in adb("logcat", "-d", "-s", "NetSpeed-UPDATE-GUARD:D", "*:S", check=False):
+            print("ok: actual production guard " + marker)
+            return
+        time.sleep(1)
+    raise SystemExit("Missing actual production guard " + marker)
+
+
+def system_palettes():
+    original = shell("settings get secure theme_customization_overlay_packages").strip()
+    tap("Settings")
+    wait_for("Network refresh")
+    def platform(role,mode):
+        value=shell(f"cmd overlay lookup android android:color/system_{role}_{mode}").strip()
+        match=re.fullmatch(r"(?:@[0-9]{1,10} -> )?(?:#|0x)([0-9a-fA-F]{6}|[0-9a-fA-F]{8})",value)
+        if not match: raise SystemExit(f"Unresolved Android palette role {role}: {value}")
+        rgb=match.group(1)
+        if len(rgb)==8 and rgb[:2].lower()!="ff": raise SystemExit(f"Nonopaque Android role {value}")
+        return tuple(bytes.fromhex(rgb[-6:]))
+    def capture(mode, seed, previous, name):
+        payload=json.dumps({"android.theme.customization.system_palette":seed,"android.theme.customization.theme_style":"TONAL_SPOT"})
+        shell("settings put secure theme_customization_overlay_packages "+shlex.quote(payload))
+        end=time.monotonic()+45
+        while time.monotonic()<end:
+            primary,selected=platform("primary",mode),platform("secondary_container",mode)
+            if previous is None or (primary!=previous[0] and selected!=previous[1]):
+                data=adb("exec-out","screencap",binary=True)
+                w,h=struct.unpack_from("<II",data);raw=data[-w*h*4:]
+                colors=collections.Counter(zip(raw[0::4],raw[1::4],raw[2::4]))
+                if colors[primary]>=20 and colors[selected]>=50 and (mode!="dark" or colors[(16,16,16)]>=w*h*.02):
+                    screenshot(name)
+                    print(f"Actual signed NetSpeed {mode} primary={primary} selected={selected}")
+                    return primary,selected
+            time.sleep(1)
+        raise SystemExit(f"Actual NetSpeed UI did not adapt to {mode} seed {seed}")
+    try:
+        shell("cmd uimode night yes")
+        a=capture("dark","006E3C",None,"system-dark-a")
+        capture("dark","B3261E",a,"system-dark-b")
+        shell("cmd uimode night no")
+        b=capture("light","B3261E",None,"system-light-b")
+        capture("light","006E3C",b,"system-light-a")
+        wait_for("Network refresh")
+        tap("Home")
+        wait_for("Download")
+    finally:
+        if original=="null": shell("settings delete secure theme_customization_overlay_packages")
+        else: shell("settings put secure theme_customization_overlay_packages "+shlex.quote(original))
+        shell("cmd uimode night no")
+        time.sleep(2)
+
+
 def check_tile(tile):
     """Off and on from Quick Settings, also when Android has ended the app in between."""
     def click():
@@ -183,10 +240,14 @@ def check_tile(tile):
     expect_service(tile["service"], True, "running before the tile is used")
     click()
     expect_service(tile["service"], False, "the tile turns it off")
+    guard_marker("END foreground-service active=0 idle=true")
     shell(f"am kill {PACKAGE}")
     time.sleep(3)
     click()
     expect_service(tile["service"], True, "the tile turns it on again")
+    guard_marker("BEGIN service-start")
+    guard_marker("BEGIN foreground-service")
+    guard_marker("END service-start pending=0")
     time.sleep(3)
     expect_service(tile["service"], True, "it stays on")
     assert_healthy("tile")
@@ -335,5 +396,6 @@ time.sleep(2)
 launch()
 assert_healthy("return to the app")
 ui_variant(PACKAGE, OUT, "Quit", additional_labels=("Download", "Upload"))
+system_palettes()
 quit_app(PACKAGE, OUT, services=("SpeedService",), jobs=("PowerRecoveryJobService",))
 print("Release smoke test passed")

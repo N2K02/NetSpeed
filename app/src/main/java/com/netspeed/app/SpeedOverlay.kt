@@ -33,7 +33,7 @@ object SpeedOverlay {
     private val handler = Handler(Looper.getMainLooper())
     private var app: Context? = null
     private var wm: WindowManager? = null
-    private var view: TextView? = null
+    @Volatile private var view: TextView? = null
     private var params: WindowManager.LayoutParams? = null
     private var meter: SpeedMeter? = null
     private var screenOn = true

@@ -45,6 +45,11 @@ jobs:
           sign() { "$BT/apksigner" sign --ks "$smoke/test.jks" --ks-pass pass:throwaway --out "$2" "$1"; }
           sign "$(ls "$smoke"/stable/*.apk | head -1)" "$smoke/old.apk"
           sign app/build/outputs/apk/release/app-release-unsigned.apk "$smoke/new.apk"
+          "$BT/apksigner" verify "$smoke/new.apk"
+          "$BT/aapt2" dump xmltree "$smoke/new.apk" --file AndroidManifest.xml > "$smoke/host-manifest.txt"
+          test "$(grep -cF 'rikka.shizuku.ShizukuProvider' "$smoke/host-manifest.txt")" = 1
+          grep -F 'android.permission.INTERACT_ACROSS_USERS_FULL' "$smoke/host-manifest.txt"
+          grep -F 'com.netspeed.app.shizuku' "$smoke/host-manifest.txt"
           ls -l "$smoke"/*.apk
       - name: Enable KVM access for the hosted emulator
         run: |

@@ -36,7 +36,7 @@ class DashboardLayoutTest {
         val theme = source("Theme.kt")
         assertTrue(theme.contains("if (light) original.primary else Color(0xFF86B5FF), original.tertiary"))
         val night = listOf(File("src/main/res/values-night/themes.xml"), File("app/src/main/res/values-night/themes.xml")).first { it.isFile }.readText()
-        assertTrue(night.contains("android:windowBackground\">#101010"))
+        assertTrue(night.contains("android:windowBackground\">@color/n2k02_window_background"))
     }
 
     @Test fun compactWidthsAndLargeFontsStackWithoutTruncation() {
