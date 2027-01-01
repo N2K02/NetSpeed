@@ -296,6 +296,12 @@ for number, path in enumerate(CONFIG["pages"], start=2):
         if restored is None or restored.get("checked") != previous_checked:
             screenshot("updater-restore-failed")
             raise SystemExit("Experimental update switch did not restore its original state")
+        shell("cmd uimode night yes")
+        time.sleep(4)
+        wait_for("Experimental updates", scroll=True)
+        screenshot("updater-dark")
+        shell("cmd uimode night no")
+        time.sleep(4)
 
     screenshot(f"{number:02d}-{re.sub('[^a-z0-9]+', '-', path['name'].lower())}")
     assert_healthy(path["name"])

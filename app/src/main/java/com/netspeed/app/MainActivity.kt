@@ -79,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -279,7 +280,7 @@ class MainActivity : ComponentActivity() {
             bottomBar = {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 4.dp,
+                    tonalElevation = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) 4.dp else 0.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.navigationBarsPadding()) {
@@ -495,7 +496,7 @@ class MainActivity : ComponentActivity() {
                     Text(label, style = MaterialTheme.typography.labelLarge)
                 }
                 Text(value, style = MaterialTheme.typography.headlineSmall,
-                    color = tone.colorsFor(theme.surfaceContainerHigh).surfaceInk)
+                    color = if (theme.surface.luminance() > 0.5f) tone.colorsFor(theme.surfaceContainerHigh).surfaceInk else theme.onSurface)
             }
         }
     }
@@ -553,7 +554,8 @@ class MainActivity : ComponentActivity() {
         val period = screenOff
         val unusual = period?.unusual == true
         val scheme = MaterialTheme.colorScheme
-        SettingCard(containerColor = if (unusual) scheme.errorContainer else scheme.surfaceContainerLow) {
+        val light = scheme.surface.luminance() > 0.5f
+        SettingCard(containerColor = if (unusual && light) scheme.errorContainer else scheme.surfaceContainerLow) {
             totalBytes?.let { LabelWithValue("Data since your phone started", DataText.bytes(it)) }
             if (period != null) {
                 Spacer(Modifier.height(8.dp))
@@ -564,10 +566,11 @@ class MainActivity : ComponentActivity() {
             }
             if (unusual) {
                 Spacer(Modifier.height(8.dp))
+                if (!light) N2K02DashboardStatusChip("Unusual background traffic", N2K02DashboardTone.WARN)
                 Text(
                     "That is far more than usual. An app may be busy in the background, which also uses battery.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onErrorContainer,
+                    color = if (light) scheme.onErrorContainer else scheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
                 FilledTonalButton(onClick = ::openDataUsage) { Text("See which apps") }
@@ -579,12 +582,14 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ActionCard(text: String, onClick: () -> Unit, title: String? = null, error: Boolean = false) {
         val scheme = MaterialTheme.colorScheme
-        SettingCard(containerColor = if (error) scheme.errorContainer else scheme.surfaceContainer) {
+        val light = scheme.surface.luminance() > 0.5f
+        SettingCard(containerColor = if (error && light) scheme.errorContainer else scheme.surfaceContainer) {
+            if (error && !light) N2K02DashboardStatusChip("Permission required", N2K02DashboardTone.WARN)
             if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
             Text(
                 text,
                 style = if (error) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                color = if (error) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                color = if (error && light) scheme.onErrorContainer else scheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
             Button(onClick = onClick, shapes = ButtonDefaults.shapes()) { Text("Allow") }

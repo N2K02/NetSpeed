@@ -18,8 +18,9 @@ import androidx.compose.ui.unit.dp
 /** Download and upload over the last readings, on one shared scale. */
 @Composable
 internal fun SpeedGraph(readings: GraphSnapshot, peakText: String) {
-    val downColor = MaterialTheme.colorScheme.primary
-    val upColor = MaterialTheme.colorScheme.tertiary
+    val graph = LocalSpeedGraphColors.current
+    val downColor = graph?.download ?: MaterialTheme.colorScheme.primary
+    val upColor = graph?.upload ?: MaterialTheme.colorScheme.tertiary
     val line = MaterialTheme.colorScheme.outlineVariant
     Canvas(
         Modifier.fillMaxWidth().height(96.dp)
