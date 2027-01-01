@@ -69,3 +69,40 @@ internal data class ScreenOffModel(val count: Int = 0, val mean: Double = 0.0, v
             else ScreenOffModel(count, mean.toDouble(), variance.toDouble())
     }
 }
+
+/** Whole screen-off accounting session, with Android reading counters only on
+ * the existing two screen events. No background poll or native timer. */
+internal class ScreenOffSession(private val allowNative:Boolean=true) {
+    private var before:SpeedMeter.Counter?=null
+    private var start=0L
+    val pending:Boolean get()=before!=null
+    fun reset(){before=null;start=0L}
+    fun begin(now:Long,counter:SpeedMeter.Counter?){start=now;before=counter}
+    fun finish(now:Long,counter:SpeedMeter.Counter?):ScreenOffPeriod?{
+        val old=before?:return null
+        val from=start
+        reset()
+        if(counter==null||from<0||now<from)return null
+        val duration=now-from
+        val used = if(allowNative&&NativeMeter.AVAILABLE) {
+            try { NativeMeter.counterIntervalNative(old.bytes,counter.bytes,from,now,old.vpn,counter.vpn) }
+            catch (_:LinkageError){null} catch (_:SecurityException){null}
+        }else null
+        val value=used?:if(old.bytes<0||counter.bytes<old.bytes||counter.vpn!=old.vpn)null
+            else counter.usedSince(old)
+        if(value==null||!ScreenOffModel.counts(duration,value))return null
+        return ScreenOffPeriod(duration,value,false)
+    }
+}
+
+/** One checked cumulative counter sum used by passive and usage-stat paths. */
+internal object CounterAccounting {
+    fun total(rx:Long,tx:Long,allowNative:Boolean=true):Long?{
+        if(allowNative&&NativeMeter.AVAILABLE) {
+            val value=try {NativeMeter.counterTotalNative(rx,tx)}
+                catch (_:LinkageError){null} catch (_:SecurityException){null}
+            if(value!=null)return value.takeIf{it>=0}
+        }
+        return if(rx<0||tx<0||rx>Long.MAX_VALUE-tx)null else rx+tx
+    }
+}

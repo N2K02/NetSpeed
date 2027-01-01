@@ -8,6 +8,41 @@ internal class AdaptiveRefresh(private val allowNative: Boolean = true) {
     private var quietSince: Long? = null
     private var unknownSince: Long? = null
     private val nativeState = LongArray(3)
+    private val tickState = LongArray(5)
+    var plannedDelay = 0L
+        private set
+    var plannedDisplay = -1L
+        private set
+
+    /** The same borrowed state owns cadence across independent/fused calls.
+     * A rejected batch leaves state untouched; managed callers can retry with
+     * the original two operations. No work is initiated by native code. */
+    fun planTick(chosenMs:Long, down:Double, up:Double, bytes:Boolean,
+                 saver:Boolean, automatic:Boolean, now:Long):Boolean {
+        if (!allowNative || !NativeMeter.AVAILABLE || chosenMs !in 1..60_000 || now < 0) return false
+        tickState[0]=lastMs?:-1
+        tickState[1]=quietSince?:-1
+        tickState[2]=unknownSince?:-1
+        val ok=try { NativeMeter.tickNative(tickState,chosenMs,down,up,bytes,saver,automatic,now) }
+            catch (_:LinkageError){false} catch (_:SecurityException){false}
+        val display=tickState[3]
+        val base=if (saver && automatic) maxOf(chosenMs,SAVER_MS) else chosenMs
+        if (!ok || display<0 || display ushr 62 != 0L ||
+            !RateDisplay.valid((display ushr 31).toInt(),bytes) ||
+            !RateDisplay.valid((display and 0x7fff_ffffL).toInt(),bytes) ||
+            tickState[4] !in base..maxOf(base,SLOWEST_MS) ||
+            if (automatic) (tickState[0]!=now || tickState[1] !in -1L..now || tickState[2] !in -1L..now ||
+                (tickState[1]!=-1L && tickState[2]!=-1L))
+            else (tickState[0]!=-1L || tickState[1]!=-1L || tickState[2]!=-1L || tickState[4]!=chosenMs)) return false
+        lastMs=tickState[0].takeIf{it>=0}
+        quietSince=tickState[1].takeIf{it>=0}
+        unknownSince=tickState[2].takeIf{it>=0}
+        plannedDelay=tickState[4]
+        plannedDisplay=display
+        usedRust=automatic
+        return true
+    }
+
     var usedRust = false
         private set
 

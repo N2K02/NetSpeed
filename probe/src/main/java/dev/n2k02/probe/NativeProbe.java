@@ -43,6 +43,19 @@ public final class NativeProbe extends Instrumentation {
             check((Long)display.invoke(null,1000.0,999500.0,false)==((9L<<31)|10),"batched display rounding");
             check((Long)display.invoke(null,Double.NaN,0.0,true)==3L,"unknown remains distinct from zero");
             check((Long)display.invoke(null,-1.0,0.0,true)==-1L,"invalid display rejected");
+
+            java.lang.reflect.Method tick=bridge.getMethod("tickNative",long[].class,long.class,double.class,double.class,boolean.class,boolean.class,boolean.class,long.class);
+            long[] combined={-1,-1,-1,-1,-1};
+            check((Boolean)tick.invoke(null,combined,2000L,1000.0,0.0,false,false,true,0L),"fused tick");
+            check(combined[3]==(9L<<31|1L)&&combined[4]==2000L,"fused rate and delay");
+            check((Boolean)tick.invoke(null,combined,1000L,0.0,0.0,false,true,false,1000L)&&combined[0]==-1L&&combined[4]==1000L,"manual reset");
+            long[] saved=combined.clone();
+            check(!(Boolean)tick.invoke(null,combined,0L,0.0,0.0,false,false,true,1000L)&&java.util.Arrays.equals(saved,combined),"invalid tick transactional");
+            java.lang.reflect.Method total=bridge.getMethod("counterTotalNative",long.class,long.class);
+            check((Long)total.invoke(null,Long.MAX_VALUE,1L)==-1L,"counter total overflow");
+            java.lang.reflect.Method interval=bridge.getMethod("counterIntervalNative",long.class,long.class,long.class,long.class,boolean.class,boolean.class);
+            check((Long)interval.invoke(null,100L,501L,0L,600000L,true,true)==200L,"completed VPN window");
+            check((Long)interval.invoke(null,100L,501L,0L,600000L,true,false)==-1L,"incomparable VPN window");
             // Existing shared consumer rules preserve the actual private JNI entry. This
             // separate signed probe exercises it without adding a test hook to production.
             Class<?> scanner=Class.forName("dev.n2k02.updater.NativeMetadataScanner",true,loader);

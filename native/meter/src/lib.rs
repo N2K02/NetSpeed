@@ -236,3 +236,67 @@ mod display_tests{
         assert_eq!(display_code(f64::INFINITY,false),Some(0));
     }
 }
+
+// Combined live meter action: one invocation instead of per-tick pacing and
+// display JNI. No stored native handles, polling, Android I/O or allocation.
+fn tick_plan(state:&mut [i64;5],chosen:i64,down:f64,up:f64,bytes:bool,saver:bool,automatic:bool,now:i64)->bool{
+    if !(1..=60_000).contains(&chosen)||now<0{return false;}
+    let display=netspeed_display(down,up,bytes);
+    if display<0{return false;}
+    let mut pacing=[state[0],state[1],state[2]];
+    let delay=if automatic{
+        let bps=if down.is_finite()&&up.is_finite(){down+up}else{f64::NAN};
+        let Some(value)=delay_ms(&mut pacing,chosen,bps,saver,now) else {return false;};value
+    }else{
+        pacing=[EMPTY;3];chosen
+    };
+    *state=[pacing[0],pacing[1],pacing[2],display,delay];
+    true
+}
+/// SAFETY: C provides a separate writable five-element stack array.
+#[no_mangle]
+pub unsafe extern "C" fn netspeed_tick(state:*mut i64,len:usize,chosen:i64,down:f64,up:f64,bytes:bool,saver:bool,automatic:bool,now:i64)->bool{
+    if state.is_null()||len!=5{return false;}
+    tick_plan(unsafe{&mut *state.cast::<[i64;5]>()},chosen,down,up,bytes,saver,automatic,now)
+}
+// Valid cumulative counter arithmetic, no fabricated zero on unsupported,
+// reset, overflow or incompatible VPN accounting mode.
+#[no_mangle]
+pub extern "C" fn netspeed_counter_total(rx:i64,tx:i64)->i64{
+    if rx<0||tx<0{return -1;}rx.checked_add(tx).unwrap_or(-1)
+}
+#[no_mangle]
+pub extern "C" fn netspeed_counter_interval(before:i64,after:i64,start:i64,end:i64,before_vpn:bool,after_vpn:bool)->i64{
+    if before<0||after<before||start<0||end<start||end-start<600_000||before_vpn!=after_vpn{return -1;}
+    let delta=after-before;
+    if after_vpn{delta/2}else{delta}
+}
+#[cfg(test)]
+mod tick_tests{
+    use super::*;
+    #[test]fn combined_matches_independent_state_and_manual_reset(){
+        let mut a=[-1;5];let mut p=[-1;3];let mut now=0;
+        for i in 0..600 {
+            let down=if i%11==0{f64::NAN}else if i%17==0{100000.0}else{0.0};
+            let up=0.0;let saver=i%19==0;
+            assert!(tick_plan(&mut a,2000,down,up,i%4==0,saver,true,now));
+            let delay=delay_ms(&mut p,2000,down,saver,now).unwrap();
+            assert_eq!(&a[..3],&p);assert_eq!(a[3],netspeed_display(down,up,i%4==0));assert_eq!(a[4],delay);
+            now+=delay;
+        }
+        assert!(tick_plan(&mut a,1000,0.0,0.0,false,true,false,now));
+        assert_eq!(&a[..3],&[-1;3]);assert_eq!(a[4],1000);
+        let saved=a;assert!(!tick_plan(&mut a,0,0.0,0.0,false,false,true,now));assert_eq!(saved,a);
+        assert!(!tick_plan(&mut a,1000,-1.0,0.0,false,false,true,now));assert_eq!(saved,a);
+    }
+    #[test]fn accounting_refuses_reset_and_overflow(){
+        assert_eq!(netspeed_counter_total(10,20),30);
+        assert_eq!(netspeed_counter_total(i64::MAX,1),-1);
+        assert_eq!(netspeed_counter_total(-1,1),-1);
+        assert_eq!(netspeed_counter_interval(100,501,0,600000,true,true),200);
+        assert_eq!(netspeed_counter_interval(100,501,0,600000,false,false),401);
+        assert_eq!(netspeed_counter_interval(501,100,0,600000,false,false),-1);
+        assert_eq!(netspeed_counter_interval(100,501,0,599999,false,false),-1);
+        assert_eq!(netspeed_counter_interval(100,501,0,600000,false,true),-1);
+    }
+}

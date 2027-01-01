@@ -14,4 +14,8 @@ public final class NativeMeter {
     public static native double[] observeNative(int count,double mean,double variance,long duration,long bytes);
     public static native long displayNative(double down,double up,boolean bytes);
     public static native double[] graphNative(double[] down,double[] up,int next,int count);
+
+    public static native boolean tickNative(long[] state,long chosen,double down,double up,boolean bytes,boolean saver,boolean automatic,long now);
+    public static native long counterTotalNative(long rx,long tx);
+    public static native long counterIntervalNative(long before,long after,long start,long end,boolean beforeVpn,boolean afterVpn);
 }

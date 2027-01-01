@@ -49,3 +49,24 @@ extern int64_t netspeed_display(double,double,bool);
 JNIEXPORT jlong JNICALL Java_com_netspeed_app_NativeMeter_displayNative(JNIEnv *env,jclass cls,jdouble down,jdouble up,jboolean bytes){
     (void)env;(void)cls;return netspeed_display(down,up,bytes==JNI_TRUE);
 }
+
+extern bool netspeed_tick(int64_t*,size_t,int64_t,double,double,bool,bool,bool,int64_t);
+JNIEXPORT jboolean JNICALL Java_com_netspeed_app_NativeMeter_tickNative(JNIEnv *env,jclass cls,jlongArray state,jlong chosen,jdouble down,jdouble up,jboolean bytes,jboolean saver,jboolean automatic,jlong now){
+    (void)cls;if(!state||(*env)->GetArrayLength(env,state)!=5)return JNI_FALSE;
+    jlong copy[5];int64_t input[5];
+    (*env)->GetLongArrayRegion(env,state,0,5,copy);
+    if((*env)->ExceptionCheck(env))return JNI_FALSE;
+    for(size_t i=0;i<5;i++)input[i]=copy[i];
+    if(!netspeed_tick(input,5,chosen,down,up,bytes==JNI_TRUE,saver==JNI_TRUE,automatic==JNI_TRUE,now))return JNI_FALSE;
+    for(size_t i=0;i<5;i++)copy[i]=input[i];
+    (*env)->SetLongArrayRegion(env,state,0,5,copy);
+    return (*env)->ExceptionCheck(env)?JNI_FALSE:JNI_TRUE;
+}
+extern int64_t netspeed_counter_total(int64_t,int64_t);
+JNIEXPORT jlong JNICALL Java_com_netspeed_app_NativeMeter_counterTotalNative(JNIEnv *env,jclass cls,jlong rx,jlong tx){
+    (void)env;(void)cls;return netspeed_counter_total(rx,tx);
+}
+extern int64_t netspeed_counter_interval(int64_t,int64_t,int64_t,int64_t,bool,bool);
+JNIEXPORT jlong JNICALL Java_com_netspeed_app_NativeMeter_counterIntervalNative(JNIEnv *env,jclass cls,jlong before,jlong after,jlong start,jlong end,jboolean bv,jboolean av){
+    (void)env;(void)cls;return netspeed_counter_interval(before,after,start,end,bv==JNI_TRUE,av==JNI_TRUE);
+}

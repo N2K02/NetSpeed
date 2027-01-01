@@ -13,7 +13,7 @@ import java.time.ZonedDateTime
 /** Bytes received and sent, per kind of network. Null when Android could not tell. */
 internal data class DataUse(val wifi: Long?, val mobile: Long?) {
     /** Only known when every part is: a sum without one of them would look like the whole. */
-    val total: Long? get() = if (wifi == null || mobile == null) null else wifi + mobile
+    val total: Long? get() = if (wifi == null || mobile == null) null else CounterAccounting.total(wifi,mobile)
 }
 
 /** [dayStart] and [monthStart] say which day and month the totals belong to. */
@@ -68,7 +68,7 @@ internal class DataUsage(context: Context) {
     private fun bytes(mobile: Boolean, start: Long, end: Long): Long? = runCatching {
         app.getSystemService(NetworkStatsManager::class.java).querySummaryForDevice(
             if (mobile) ConnectivityManager.TYPE_MOBILE else ConnectivityManager.TYPE_WIFI, null, start, end,
-        )?.let { it.rxBytes + it.txBytes }
+        )?.let { CounterAccounting.total(it.rxBytes,it.txBytes) }
     }.getOrNull()
 
     companion object {

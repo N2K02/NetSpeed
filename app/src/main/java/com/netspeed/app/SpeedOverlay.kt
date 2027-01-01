@@ -54,13 +54,13 @@ object SpeedOverlay {
     private val display = RateDisplay()
     private val renderReading: (String, String) -> Unit = ::show
     private var reportedDisplay = false
+    private var reportedTick = false
     private var lastReading = SpeedMeter.Reading(0.0, 0.0)
     private var byteUnits = false
     private var cadence: MeterCadence? = null
     private var measurementTicks = 0L
     private var powerManager: PowerManager? = null
-    private var offSince = 0L
-    private var offCounter: SpeedMeter.Counter? = null
+    private val screenOff = ScreenOffSession()
 
     val isRunning get() = view != null
 
@@ -81,7 +81,21 @@ object SpeedOverlay {
                 return
             }
             lastReading = r
-            showLastReading()
+            val config = readCadence(ctx)
+            if (config.needsReschedule(cadence)) {
+                cadence = config
+                refresh.reset()
+            }
+            val saver = config.automatic && powerManager?.isPowerSaveMode == true
+            val now = SystemClock.elapsedRealtime()
+            val fused = refresh.planTick(config.intervalMs,r.downBps,r.upBps,byteUnits,saver,config.automatic,now)
+            if (fused) {
+                display.updatePlanned(r.downBps,r.upBps,byteUnits,refresh.plannedDisplay,renderReading)
+                if (!reportedTick) {
+                    reportedTick=true
+                    AppLog.add("METER","TICK_ENGINE rust")
+                }
+            } else showLastReading()
             if (!reportedDisplay && display.usedRust) {
                 reportedDisplay = true
                 AppLog.add("METER", "DISPLAY_ENGINE rust")
@@ -90,19 +104,14 @@ object SpeedOverlay {
                 history.add(r.downBps, r.upBps)
                 onReading?.invoke()
             }
-            val config = readCadence(ctx)
-            if (config.needsReschedule(cadence)) {
-                cadence = config
-                refresh.reset()
-            }
             if (screenOn && statusBarVisible) {
-                val delay = refresh.nextDelayMs(
+                val delay = if (fused) refresh.plannedDelay else refresh.nextDelayMs(
                     chosenMs = config.intervalMs,
                     // Unknown counters have a separate retry streak, not inferred inactivity.
                     bitsPerSecond = if (r.available) r.downBps + r.upBps else Double.NaN,
-                    batterySaver = config.automatic && powerManager?.isPowerSaveMode == true,
+                    batterySaver = saver,
                     automatic = config.automatic,
-                    nowMs = SystemClock.elapsedRealtime(),
+                    nowMs = now,
                 )
                 if (config.automatic && !reportedPacing) {
                     reportedPacing = true
@@ -121,8 +130,7 @@ object SpeedOverlay {
                     screenOn = false
                     handler.removeCallbacks(tick)
                     AppLog.add("METER", "SCREEN_OFF samples=$measurementTicks")
-                    offSince = SystemClock.elapsedRealtime()
-                    offCounter = meter?.counter()
+                    screenOff.begin(SystemClock.elapsedRealtime(),meter?.counter())
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     screenOn = true
@@ -140,11 +148,10 @@ object SpeedOverlay {
 
     /** Compares the finished screen-off stretch with the usual ones, then learns from it. */
     private fun learnScreenOff(ctx: Context) {
-        val before = offCounter ?: return
-        offCounter = null
-        val duration = SystemClock.elapsedRealtime() - offSince
-        val used = meter?.counter()?.usedSince(before) ?: return
-        if (!ScreenOffModel.counts(duration, used)) return
+        if (!screenOff.pending) return
+        val completed = screenOff.finish(SystemClock.elapsedRealtime(),meter?.counter()) ?: return
+        val duration = completed.durationMs
+        val used = completed.bytes
         val model = Prefs.screenOffModel(ctx)
         val observation = model.observe(duration,used)
         Prefs.saveScreenOff(ctx, observation.updated, ScreenOffPeriod(duration, used, observation.unusual))
@@ -167,6 +174,7 @@ object SpeedOverlay {
         measurementTicks = 0L
         reportedPacing = false
         reportedDisplay = false
+        reportedTick = false
         display.reset()
         cadence = readCadence(ctx)
         byteUnits = Prefs.byteUnits(ctx)
@@ -244,7 +252,7 @@ object SpeedOverlay {
         meter = null
         cadence = null
         powerManager = null
-        offCounter = null
+        screenOff.reset()
         wm = null
         app = null
         placedForWidth = 0

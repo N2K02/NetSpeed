@@ -20,6 +20,10 @@ internal class RateDisplay(private val allowNative: Boolean = true) {
     fun update(down: Double, up: Double, bytes: Boolean, emit: (String, String) -> Unit) {
         val next = if (allowNative && NativeMeter.AVAILABLE) try { NativeMeter.displayNative(down, up, bytes) }
             catch (_: LinkageError) { -1L } catch (_: SecurityException) { -1L } else -1L
+        updatePlanned(down,up,bytes,next,emit)
+    }
+
+    fun updatePlanned(down:Double,up:Double,bytes:Boolean,next:Long,emit:(String,String)->Unit) {
         if (next >= 0 && next ushr 62 == 0L) {
             val d = (next ushr 31).toInt()
             val u = (next and MASK).toInt()

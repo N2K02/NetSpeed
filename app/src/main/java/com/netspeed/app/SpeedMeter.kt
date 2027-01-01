@@ -59,7 +59,7 @@ class SpeedMeter(context: Context) {
     private fun rawBytes(): Long? {
         val rx = TrafficStats.getTotalRxBytes()
         val tx = TrafficStats.getTotalTxBytes()
-        return if (counted(rx, tx)) rx + tx else null
+        return CounterAccounting.total(rx,tx)
     }
 
     private fun share() = if (routeSnapshot().vpn) 0.5 else 1.0

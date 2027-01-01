@@ -59,6 +59,9 @@ build_abi() {
         grep 'Java_com_netspeed_app_NativeMeter_graphNative$'
     "$bin/llvm-nm" -D "$out/$abi/libnetspeed_meter.so" |\
         grep 'Java_com_netspeed_app_NativeMeter_displayNative$'
+    for symbol in tickNative counterTotalNative counterIntervalNative; do
+        "$bin/llvm-nm" -D "$out/$abi/libnetspeed_meter.so" | grep "Java_com_netspeed_app_NativeMeter_${symbol}$"
+    done
 }
 # Preserve the previous universal APK's Android ABI coverage, including 32-bit.
 build_abi arm64-v8a aarch64-linux-android aarch64-linux-android
