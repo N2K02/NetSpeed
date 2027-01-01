@@ -39,7 +39,19 @@ public final class NativeProbe extends Instrumentation {
             double[] snap=(double[])graph.invoke(null,new double[]{100000,200000,300000},new double[]{0,400000,500000},1,3);
             check(java.util.Arrays.equals(snap,new double[]{500000,0.4,0.8,0.6,1.0,0.2,0.0}),"wrapped native graph");
             check(graph.invoke(null,new double[]{1},new double[]{1},1,1)==null,"bad ring index");
-            result.putString("stream","\nNATIVE_METER_ASSERTIONS_PASSED\n");
+            // Existing shared consumer rules preserve the actual private JNI entry. This
+            // separate signed probe exercises it without adding a test hook to production.
+            Class<?> scanner=Class.forName("dev.n2k02.updater.NativeMetadataScanner",true,loader);
+            check(scanner.getClassLoader()==loader,"packaged updater scanner");
+            java.lang.reflect.Method scan=scanner.getDeclaredMethod("nativeScan",String.class,int.class,java.nio.ByteBuffer.class);
+            scan.setAccessible(true);
+            java.nio.ByteBuffer offsets=java.nio.ByteBuffer.allocateDirect(800).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            String feed="[{}, {\"prerelease\":true}]";
+            check((Integer)scan.invoke(null,feed,1,offsets)==2,"updater native array");
+            check(offsets.getInt(0)==1&&offsets.getInt(4)==3&&offsets.getInt(8)==5&&offsets.getInt(12)==feed.length()-1,"updater array offsets");
+            check((Integer)scan.invoke(null,"{\"stable\":true}",0,offsets)==0,"updater native object");
+            check((Integer)scan.invoke(null,"[{},]",1,offsets)<0,"updater malformed array rejected");
+            result.putString("stream","\nNATIVE_METER_ASSERTIONS_PASSED\nNATIVE_UPDATER_ASSERTIONS_PASSED\n");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable failure) {
             result.putString("stream",Log.getStackTraceString(failure));

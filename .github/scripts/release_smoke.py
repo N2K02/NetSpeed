@@ -233,15 +233,69 @@ for number, path in enumerate(CONFIG["pages"], start=2):
     if path["name"] == "Home":
         expect_passive_arne()
     if path["name"] == "Updates":
-        tap("Experimental updates")
-        for _ in range(15):
+        def experimental_switch():
+            for node in nodes():
+                if node.get("package") != PACKAGE or node.get("checkable") != "true":
+                    continue
+                if any("Experimental updates" in (child.get("text") or child.get("content-desc") or "")
+                       for child in node.iter("node")):
+                    return node
+            return None
+
+        wait_for("Experimental updates", scroll=True)
+        switch = experimental_switch()
+        if switch is None:
+            screenshot("updater-missing-switch")
+            raise SystemExit("Experimental updates has no accessible switch")
+        previous_checked = switch.get("checked")
+        if previous_checked not in ("false", "true"):
+            raise SystemExit("Experimental update switch has no readable state")
+        shell("input tap {} {}".format(*center(switch)))
+        time.sleep(2)
+        actual = experimental_switch()
+        if actual is None or actual.get("checked") == previous_checked:
+            screenshot("updater-toggle-failed")
+            raise SystemExit("Experimental update switch did not change")
+        # The installed stable's default is false. Should this test ever inherit
+        # true, re-enable it to exercise the real list endpoint.
+        if actual.get("checked") == "false":
+            shell("input tap {} {}".format(*center(actual)))
+            time.sleep(2)
+            actual = experimental_switch()
+            if actual is None or actual.get("checked") != "true":
+                screenshot("updater-toggle-failed")
+                raise SystemExit("Experimental update switch did not enable")
+
+        screenshot("updater-enabled")
+        for _ in range(30):
             if "Rust metadata array scan active" in adb("logcat", "-d", "-s", "N2K02Updater:I", check=False):
                 print("ok: shared updater Rust metadata array scanner active in signed app")
                 break
+            # Only a positively observed upstream rate limit is separated from
+            # native packaging failures (the signed Meter check also directly
+            # exercises object/array/malformed JNI). Never accept parser errors,
+            # generic missing logs, an unresponsive switch or guessed network issues.
+            visible = [n.get("text", "") for n in nodes()]
+            if any("GitHub is limiting update checks from this network (HTTP " in label for label in visible):
+                screenshot("updater-rate-limited")
+                print("note: GitHub explicitly rate-limited the signed app's real update check; separate native probe required")
+                break
             time.sleep(3)
         else:
+            screenshot("updater-marker-missing")
+            print("Updater page labels:", [n.get("text", "") for n in nodes() if n.get("text")])
+            print(adb("logcat", "-d", "-s", "N2K02Updater:I", check=False)[-4000:])
             raise SystemExit("signed app manual experimental update check did not emit the Rust metadata scanner marker")
-        tap("Experimental updates")  # restore the default in this disposable emulator
+        actual = experimental_switch()
+        if actual is None:
+            raise SystemExit("Experimental update switch disappeared")
+        if actual.get("checked") != previous_checked:
+            shell("input tap {} {}".format(*center(actual)))
+            time.sleep(2)
+        restored = experimental_switch()
+        if restored is None or restored.get("checked") != previous_checked:
+            screenshot("updater-restore-failed")
+            raise SystemExit("Experimental update switch did not restore its original state")
 
     screenshot(f"{number:02d}-{re.sub('[^a-z0-9]+', '-', path['name'].lower())}")
     assert_healthy(path["name"])
