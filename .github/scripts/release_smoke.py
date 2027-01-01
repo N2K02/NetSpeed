@@ -238,6 +238,12 @@ for number, path in enumerate(CONFIG["pages"], start=2):
         shell("input keyevent BACK")
         time.sleep(1.5)
 
+# Settings and its subpages have already been exercised. Revisit the real Home
+# graph/rate dashboard to verify rather than only photograph the Settings page.
+tap("Home")
+wait_for("Download")
+wait_for("Upload")
+wait_for("Recent peak", scroll=True)
 shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
 time.sleep(5)
 assert_healthy("rotation")
@@ -251,6 +257,6 @@ shell("input keyevent HOME")
 time.sleep(2)
 launch()
 assert_healthy("return to the app")
-ui_variant(PACKAGE, OUT, "Quit")
+ui_variant(PACKAGE, OUT, "Quit", additional_labels=("Download", "Upload"))
 quit_app(PACKAGE, OUT, services=("SpeedService",), jobs=("PowerRecoveryJobService",))
 print("Release smoke test passed")

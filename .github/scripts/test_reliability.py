@@ -38,5 +38,27 @@ class FocusTests(unittest.TestCase):
             call.assert_called_once_with("dumpsys window")
 
 
+class DashboardVariantTests(unittest.TestCase):
+    def test_checks_all_requested_semantic_controls_and_restores_font(self):
+        with patch.object(r, "shell", return_value="1.0") as shell, \
+             patch.object(r, "wait"), patch.object(r.time, "sleep"), \
+             patch.object(r, "tap_target") as target, patch.object(r, "screenshot") as shot:
+            r.ui_variant("com.example", ".", "Quit", additional_labels=("Download", "Upload"))
+            self.assertEqual([call.args for call in target.call_args_list],
+                             [("com.example", "Quit"), ("com.example", "Download"), ("com.example", "Upload")])
+            shot.assert_called_once()
+            self.assertIn("settings put system font_scale 1.0", [call.args[0] for call in shell.call_args_list])
+
+    def test_missing_metric_still_restores_font_and_does_not_certify_screenshot(self):
+        with patch.object(r, "shell", return_value="1.0") as shell, \
+             patch.object(r, "wait"), patch.object(r.time, "sleep"), \
+             patch.object(r, "tap_target", side_effect=[(10, 10), AssertionError("missing Download")]), \
+             patch.object(r, "screenshot") as shot:
+            with self.assertRaisesRegex(AssertionError, "missing Download"):
+                r.ui_variant("com.example", ".", "Quit", additional_labels=("Download",))
+            shot.assert_not_called()
+            self.assertIn("settings put system font_scale 1.0", [call.args[0] for call in shell.call_args_list])
+
+
 if __name__ == "__main__":
     unittest.main()
