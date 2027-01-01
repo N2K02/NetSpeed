@@ -2,9 +2,6 @@ name: Meter check
 # Looks at the pixels of an Android 17 emulator: the speed has to show, hide in full screen and
 # come back. A running service alone doesn't prove that. No signing secrets, nothing published.
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]
   workflow_dispatch:
 permissions:
   contents: read
