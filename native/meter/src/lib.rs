@@ -406,3 +406,41 @@ mod raw_usage_tests {
         assert_eq!(rank_raw_usage(&mut [1,i64::MAX,0,0,1,1,0,1]), None);
     }
 }
+
+
+// Physical window geometry only. Android retains ownership of the overlay,
+// platform-reported insets, touch opacity and window flags.
+#[no_mangle]
+pub extern "C" fn netspeed_placement(width:i32,height:i32,text_width:i32,row_height:i32,
+    position:i32,vertical:i32,left_inset:i32,right_inset:i32,cutout_left:i32,
+    cutout_right:i32,cutout_bottom:i32)->i64 {
+    if width<=0||height<=0{return 0;}
+    let left=left_inset.clamp(0,width-1);
+    let right=width-right_inset.clamp(0,width-left-1);
+    let content=text_width.clamp(1,right-left);
+    let row=row_height.clamp(1,height);
+    let desired=((width as i64)*(position.clamp(0,1000) as i64)/1000) as i32;
+    let end=desired.clamp(left+content,right);
+    let mut y=vertical.clamp(0,height-row);
+    if cutout_bottom>y&&end>cutout_left&&end-content<cutout_right{
+        y=cutout_bottom.clamp(0,height-row);
+    }
+    (((width-end) as i64)<<32)|(y as i64)
+}
+#[cfg(test)]
+mod placement_tests{
+    use super::*;
+    fn unpack(v:i64)->(i32,i32){((v>>32) as i32,v as i32)}
+    #[test]fn edges_and_cutout(){
+        assert_eq!(unpack(netspeed_placement(1000,2000,130,40,0,0,50,60,0,0,0)),(820,0));
+        assert_eq!(unpack(netspeed_placement(1000,2000,130,40,1000,10,50,60,0,0,0)),(60,10));
+        assert_eq!(unpack(netspeed_placement(1000,2000,130,40,560,0,0,0,450,550,60)),(440,60));
+        assert_eq!(unpack(netspeed_placement(1000,2000,130,40,800,0,0,0,450,550,60)),(200,0));
+    }
+    #[test]fn extreme_dimensions_and_invalid_inputs(){
+        assert_eq!(netspeed_placement(0,1,1,1,0,0,0,0,0,0,0),0);
+        assert_eq!(netspeed_placement(1,-1,1,1,0,0,0,0,0,0,0),0);
+        assert_eq!(unpack(netspeed_placement(i32::MAX,i32::MAX,1,1,1000,i32::MAX,0,0,0,0,0)),(0,i32::MAX-1));
+        assert_eq!(unpack(netspeed_placement(1,1,i32::MIN,i32::MIN,i32::MIN,i32::MIN,i32::MAX,i32::MAX,0,0,0)),(0,0));
+    }
+}

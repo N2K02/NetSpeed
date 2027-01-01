@@ -88,6 +88,23 @@ class NativeTickPolicyTest {
         assertArrayEquals(LongArray(0),NativeMeter.topRawUsageNative(LongArray(4),0))
     }
 
+    @Test fun overlayPlacementNativeMatchesManagedAcrossExtremeAndOrdinaryGeometry(){
+        requireNative()
+        val rng=Random(517)
+        repeat(5000){i->
+            val args=if(i%3==0)IntArray(11){rng.nextInt()}else intArrayOf(
+                rng.nextInt(1,10000),rng.nextInt(1,10000),rng.nextInt(-10,10000),
+                rng.nextInt(-10,10000),rng.nextInt(-1000,2000),rng.nextInt(-100,10000),
+                rng.nextInt(-10,10000),rng.nextInt(-10,10000),rng.nextInt(-10,10000),
+                rng.nextInt(-10,10000),rng.nextInt(-10,10000))
+            val (a,b,c,d,e)=args
+            val expected=MeterVisibility.placementManaged(a,b,c,d,e,args[5],args[6],args[7],args[8],args[9],args[10])
+            val packed=NativeMeter.placementNative(a,b,c,d,e,args[5],args[6],args[7],args[8],args[9],args[10])
+            assertEquals(expected,MeterVisibility.Placement((packed ushr 32).toInt(),packed.toInt()))
+            assertEquals(expected,MeterVisibility.placement(a,b,c,d,e,args[5],args[6],args[7],args[8],args[9],args[10]))
+        }
+    }
+
     @Test fun compareActualJniCallsAndAllocations() {
         requireNative()
         val bean=ManagementFactory.getThreadMXBean()

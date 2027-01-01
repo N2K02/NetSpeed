@@ -115,3 +115,12 @@ JNIEXPORT jlongArray JNICALL Java_com_netspeed_app_NativeMeter_topRawUsageNative
     free(copy);
     return out;
 }
+
+
+extern int64_t netspeed_placement(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t);
+JNIEXPORT jlong JNICALL Java_com_netspeed_app_NativeMeter_placementNative(
+    JNIEnv*env,jclass cls,jint width,jint height,jint text,jint row,jint position,jint vertical,
+    jint left,jint right,jint cutout_left,jint cutout_right,jint cutout_bottom){
+    (void)env;(void)cls;
+    return netspeed_placement(width,height,text,row,position,vertical,left,right,cutout_left,cutout_right,cutout_bottom);
+}

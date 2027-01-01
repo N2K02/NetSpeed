@@ -1,9 +1,9 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-291 -->
+<!-- Compared with: experimental-pr-63-run-293 -->
 
-- Changed: On-demand daily usage counters are validated and ranked in a single Rust batch.
+- Changed: Speed overlay positioning uses the existing Rust engine for screen bounds, insets and cutouts, preserving the existing touch-through window behavior.
 
 ## Stable
 <!-- Compared with: v7.6 -->
