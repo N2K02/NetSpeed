@@ -1,11 +1,9 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-282 -->
+<!-- Compared with: experimental-pr-63-run-283 -->
 
-- Improved: Live meter display and refresh cadence share a single native decision.
-- Fixed: Unsupported, reset or overflowing traffic counters no longer produce a false screen-off total.
-- Improved: Screen-off usage accounting keeps incomplete or VPN-changed intervals unavailable.
+- Changed: Release notes now show only changes since the previous experimental APK; meter behavior is unchanged.
 
 ## Stable
 <!-- Compared with: v7.6 -->
