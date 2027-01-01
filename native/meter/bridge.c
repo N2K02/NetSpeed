@@ -26,3 +26,21 @@ JNIEXPORT jdoubleArray JNICALL Java_com_netspeed_app_NativeMeter_observeNative(J
     if(out) (*env)->SetDoubleArrayRegion(env,out,0,4,result);
     return out;
 }
+
+extern bool netspeed_graph(const double*,const double*,size_t,size_t,size_t,double*,size_t);
+JNIEXPORT jdoubleArray JNICALL Java_com_netspeed_app_NativeMeter_graphNative(JNIEnv* env,jclass cls,jdoubleArray down,jdoubleArray up,jint next,jint count){
+    (void)cls;
+    if(!down||!up)return NULL;
+    jsize size=(*env)->GetArrayLength(env,down);
+    if(size<=0||size>512||(*env)->GetArrayLength(env,up)!=size||next<0||next>=size||count<0||count>size)return NULL;
+    jdouble d[512],u[512],result[1025];
+    (*env)->GetDoubleArrayRegion(env,down,0,size,d);
+    if((*env)->ExceptionCheck(env))return NULL;
+    (*env)->GetDoubleArrayRegion(env,up,0,size,u);
+    if((*env)->ExceptionCheck(env))return NULL;
+    size_t len=1+(size_t)count*2;
+    if(!netspeed_graph(d,u,(size_t)size,(size_t)next,(size_t)count,result,len))return NULL;
+    jdoubleArray out=(*env)->NewDoubleArray(env,(jsize)len);
+    if(out)(*env)->SetDoubleArrayRegion(env,out,0,(jsize)len,result);
+    return out;
+}

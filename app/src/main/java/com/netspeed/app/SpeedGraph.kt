@@ -17,11 +17,10 @@ import androidx.compose.ui.unit.dp
 
 /** Download and upload over the last readings, on one shared scale. */
 @Composable
-internal fun SpeedGraph(readings: List<SpeedMeter.Reading>, peakText: String) {
+internal fun SpeedGraph(readings: GraphSnapshot, peakText: String) {
     val downColor = MaterialTheme.colorScheme.primary
     val upColor = MaterialTheme.colorScheme.tertiary
     val line = MaterialTheme.colorScheme.outlineVariant
-    val peak = maxOf(readings.maxOfOrNull { maxOf(it.downBps, it.upBps) } ?: 0.0, 100_000.0)
     Canvas(
         Modifier.fillMaxWidth().height(96.dp)
             .semantics { contentDescription = "Recent speed graph, peak $peakText" }
@@ -30,15 +29,15 @@ internal fun SpeedGraph(readings: List<SpeedMeter.Reading>, peakText: String) {
         if (readings.size < 2) return@Canvas
         val step = size.width / (readings.size - 1)
         val stroke = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        fun draw(color: androidx.compose.ui.graphics.Color, value: (SpeedMeter.Reading) -> Double) {
+        fun draw(color: androidx.compose.ui.graphics.Color, upload: Boolean) {
             val path = Path()
-            readings.forEachIndexed { i, reading ->
-                val y = size.height - (value(reading) / peak).toFloat().coerceIn(0f, 1f) * (size.height - stroke.width)
+            for(i in 0 until readings.size) {
+                val y = size.height - readings.normalized(i,upload) * (size.height - stroke.width)
                 if (i == 0) path.moveTo(0f, y) else path.lineTo(i * step, y)
             }
             drawPath(path, color, style = stroke)
         }
-        draw(upColor) { it.upBps }
-        draw(downColor) { it.downBps }
+        draw(upColor,true)
+        draw(downColor,false)
     }
 }

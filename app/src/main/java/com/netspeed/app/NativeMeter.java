@@ -12,4 +12,5 @@ public final class NativeMeter {
     }
     public static native long pacingNative(long[] state,long chosen,double bps,boolean saver,long now);
     public static native double[] observeNative(int count,double mean,double variance,long duration,long bytes);
+    public static native double[] graphNative(double[] down,double[] up,int next,int count);
 }

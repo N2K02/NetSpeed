@@ -35,6 +35,10 @@ public final class NativeProbe extends Instrumentation {
             double[] next=(double[])observe.invoke(null,(int)m[0],m[1],m[2],3600000L,400000000L);
             check(next[0]==13.0&&next[3]==1.0,"unusual detected before learning");
             check(observe.invoke(null,1,1.0,-1.0,3600000L,0L)==null,"damaged model rejected");
+            java.lang.reflect.Method graph=bridge.getMethod("graphNative",double[].class,double[].class,int.class,int.class);
+            double[] snap=(double[])graph.invoke(null,new double[]{100000,200000,300000},new double[]{0,400000,500000},1,3);
+            check(java.util.Arrays.equals(snap,new double[]{500000,0.4,0.8,0.6,1.0,0.2,0.0}),"wrapped native graph");
+            check(graph.invoke(null,new double[]{1},new double[]{1},1,1)==null,"bad ring index");
             result.putString("stream","\nNATIVE_METER_ASSERTIONS_PASSED\n");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable failure) {

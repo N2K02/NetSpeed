@@ -130,3 +130,57 @@ mod tests {
         assert_eq!(observe(1000,1.0,0.0,600000,0).unwrap()[0],1000.0);
     }
 }
+
+// Snapshot the existing app-owned fixed ring only while Home is visible.
+// Output is one immutable numeric buffer: [raw peak, normalized down/up...].
+// The ring itself remains caller-owned and is not touched by the native code.
+const MAX_GRAPH:usize=512;
+fn graph_snapshot(down:&[f64],up:&[f64],next:usize,count:usize,out:&mut [f64])->bool {
+    let size=down.len();
+    if size==0||size>MAX_GRAPH||up.len()!=size||next>=size||count>size||
+        out.len()!=1+count*2{return false;}
+    let oldest=(next+size-count)%size;
+    let mut peak=0.0f64;
+    for i in 0..count {
+        let at=(oldest+i)%size;
+        if !down[at].is_finite()||!up[at].is_finite()||down[at]<0.0||up[at]<0.0{return false;}
+        peak=peak.max(down[at]).max(up[at]);
+    }
+    out[0]=peak;
+    let scale=peak.max(100_000.0);
+    for i in 0..count {
+        let at=(oldest+i)%size;
+        out[1+2*i]=(down[at]/scale).clamp(0.0,1.0);
+        out[2+2*i]=(up[at]/scale).clamp(0.0,1.0);
+    }
+    true
+}
+
+// SAFETY: bridge passes separate local arrays of checked size; no retained
+// Java references and no Rust state on the service's background tick.
+#[no_mangle]
+pub unsafe extern "C" fn netspeed_graph(down:*const f64,up:*const f64,size:usize,next:usize,count:usize,out:*mut f64,m:usize)->bool{
+    if down.is_null()||up.is_null()||out.is_null()||size==0||size>MAX_GRAPH||count>size||m!=1+count*2{return false;}
+    graph_snapshot(unsafe{core::slice::from_raw_parts(down,size)},unsafe{core::slice::from_raw_parts(up,size)},
+        next,count,unsafe{core::slice::from_raw_parts_mut(out,m)})
+}
+#[cfg(test)]
+mod graph_tests{
+    use super::*;
+    #[test]fn wrapped_ring_oldest_first_and_shared_scale(){
+        let mut out=[0.0;7];assert!(graph_snapshot(&[100000.,200000.,300000.],&[0.,400000.,500000.],1,3,&mut out));
+        assert_eq!(out,[500000.,0.4,0.8,0.6,1.0,0.2,0.0]);
+    }
+    #[test]fn partial_ring_empty_and_low_rate_floor(){
+        let mut empty=[-1.0];assert!(graph_snapshot(&[0.,0.],&[0.,0.],0,0,&mut empty));assert_eq!(empty,[0.0]);
+        let mut out=[0.;3];assert!(graph_snapshot(&[1000.,f64::NAN],&[500.,f64::NAN],1,1,&mut out));
+        assert_eq!(out,[1000.,0.01,0.005]);
+    }
+    #[test]fn malformed_window_or_nonfinite_fails(){
+        let mut out=[0.;3];assert!(!graph_snapshot(&[1.],&[1.],1,1,&mut out));
+        assert!(!graph_snapshot(&[1.],&[],0,1,&mut out));
+        assert!(!graph_snapshot(&[f64::INFINITY],&[1.],0,1,&mut out));
+        assert!(!graph_snapshot(&[-1.],&[1.],0,1,&mut out));
+        assert!(!graph_snapshot(&[0.;513],&[0.;513],0,1,&mut out));
+    }
+}

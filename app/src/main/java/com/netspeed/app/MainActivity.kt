@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
     private var showingAppearance by mutableStateOf(false)
     private var byteUnits by mutableStateOf(false)
     private var automaticRefresh by mutableStateOf(true)
-    private var readings by mutableStateOf<List<SpeedMeter.Reading>>(emptyList())
+    private var readings by mutableStateOf(GraphSnapshot.EMPTY)
     private var totalBytes by mutableStateOf<Long?>(null)
     private var screenOff by mutableStateOf<ScreenOffPeriod?>(null)
     private var startOnBoot by mutableStateOf(true)
@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity() {
             SpeedService.start(this)
         }
         SpeedOverlay.listener = { d, u -> if (homeVisible()) { down = d; up = u } }
-        SpeedOverlay.onReading = { if (homeVisible()) readings = SpeedOverlay.history.snapshot() }
+        SpeedOverlay.onReading = { if (homeVisible()) readings = SpeedOverlay.history.graphSnapshot() }
         refresh()
         inFront = true
     }
@@ -169,7 +169,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshVisibleMeter() {
         down = SpeedOverlay.lastDown
         up = SpeedOverlay.lastUp
-        readings = SpeedOverlay.history.snapshot()
+        readings = SpeedOverlay.history.graphSnapshot()
     }
 
     private fun refresh() {
@@ -494,8 +494,10 @@ class MainActivity : ComponentActivity() {
         Spacer(Modifier.height(8.dp))
         SpeedRow("Upload", up, MaterialTheme.colorScheme.tertiary)
         if (readings.size > 1) {
-            val peak = readings.maxOf { maxOf(it.downBps, it.upBps) }
-            val peakText = SpeedMeter.format(peak, byteUnits)
+            val peakText = SpeedMeter.format(readings.peak, byteUnits)
+            LaunchedEffect(readings.usedRust) {
+                AppLog.add("METER", "GRAPH_ENGINE " + if (readings.usedRust) "rust" else "fallback")
+            }
             Spacer(Modifier.height(16.dp))
             SpeedGraph(readings, peakText)
             Spacer(Modifier.height(6.dp))
