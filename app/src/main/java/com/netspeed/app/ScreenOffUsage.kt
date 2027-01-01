@@ -14,12 +14,30 @@ internal data class ScreenOffPeriod(val durationMs: Long, val bytes: Long, val u
  */
 internal data class ScreenOffModel(val count: Int = 0, val mean: Double = 0.0, val variance: Double = 0.0) {
 
-    fun isUnusual(durationMs: Long, bytes: Long): Boolean {
+    internal data class Observation(val updated: ScreenOffModel, val unusual: Boolean, val usedRust: Boolean)
+
+    /** One native transition for the completed stretch; compare before learning. */
+    fun observe(durationMs: Long, bytes: Long, allowNative: Boolean = true): Observation {
+        if (allowNative && NativeMeter.AVAILABLE && counts(durationMs,bytes)) {
+            val r = try { NativeMeter.observeNative(count,mean,variance,durationMs,bytes) }
+                catch (_: LinkageError) { null } catch (_: SecurityException) { null }
+            if (r != null && r.size == 4 && r[0].isFinite() && r[0] == r[0].toInt().toDouble() &&
+                r[0].toInt() in 1..1000 && r[1].isFinite() && r[2].isFinite() && r[2] >= 0 &&
+                (r[3] == 0.0 || r[3] == 1.0))
+                return Observation(ScreenOffModel(r[0].toInt(),r[1],r[2]),r[3] == 1.0,true)
+        }
+        return Observation(learnKotlin(durationMs,bytes), unusualKotlin(durationMs,bytes),false)
+    }
+
+    fun isUnusual(durationMs: Long, bytes: Long): Boolean = observe(durationMs,bytes).unusual
+    fun learn(durationMs: Long, bytes: Long): ScreenOffModel = observe(durationMs,bytes).updated
+
+    private fun unusualKotlin(durationMs: Long, bytes: Long): Boolean {
         if (count < MIN_STRETCHES || bytes < MIN_BYTES || !counts(durationMs, bytes)) return false
         return level(durationMs, bytes) > mean + 2.5 * maxOf(sqrt(variance), MIN_SPREAD)
     }
 
-    fun learn(durationMs: Long, bytes: Long): ScreenOffModel {
+    private fun learnKotlin(durationMs: Long, bytes: Long): ScreenOffModel {
         if (!counts(durationMs, bytes)) return this
         val value = level(durationMs, bytes)
         if (count == 0) return ScreenOffModel(1, value, 0.0)

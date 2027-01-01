@@ -333,4 +333,11 @@ if not OLD:
 print("note: the new version, every step has to pass")
 use_everything(find_band())
 picture("end")
+# The existing probe is a separate throwaway-signed APK. Verify both kernels
+# against the minified target, including the long screen-off model with synthetic
+# durations rather than changing the emulator clock or waiting for a real stretch.
+native_results = shell("am instrument -w -r dev.n2k02.probe/.NativeProbe")
+print(native_results)
+if "NATIVE_METER_ASSERTIONS_PASSED" not in native_results or "INSTRUMENTATION_CODE: -1" not in native_results:
+    fail("minified native meter probe failed")
 print("Meter check passed")

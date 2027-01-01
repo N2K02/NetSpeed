@@ -1,0 +1,15 @@
+package com.netspeed.app;
+
+/** Optional app-owned numerical policy; Android still owns the sampler and lifecycle. */
+public final class NativeMeter {
+    private NativeMeter() {}
+    public static final boolean AVAILABLE;
+    static {
+        boolean ok;
+        try { System.loadLibrary("netspeed_meter"); ok=true; }
+        catch (LinkageError | SecurityException e) { ok=false; }
+        AVAILABLE=ok;
+    }
+    public static native long pacingNative(long[] state,long chosen,double bps,boolean saver,long now);
+    public static native double[] observeNative(int count,double mean,double variance,long duration,long bytes);
+}

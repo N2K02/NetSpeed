@@ -50,6 +50,7 @@ object SpeedOverlay {
     internal val history = SpeedHistory()
 
     private val refresh = AdaptiveRefresh()
+    private var reportedPacing = false
     private var lastReading = SpeedMeter.Reading(0.0, 0.0)
     private var byteUnits = false
     private var cadence: MeterCadence? = null
@@ -87,15 +88,21 @@ object SpeedOverlay {
                 cadence = config
                 refresh.reset()
             }
-            if (screenOn && statusBarVisible)
-                handler.postDelayed(this, refresh.nextDelayMs(
+            if (screenOn && statusBarVisible) {
+                val delay = refresh.nextDelayMs(
                     chosenMs = config.intervalMs,
                     // Unknown counters have a separate retry streak, not inferred inactivity.
                     bitsPerSecond = if (r.available) r.downBps + r.upBps else Double.NaN,
                     batterySaver = config.automatic && powerManager?.isPowerSaveMode == true,
                     automatic = config.automatic,
                     nowMs = SystemClock.elapsedRealtime(),
-                ))
+                )
+                if (config.automatic && !reportedPacing) {
+                    reportedPacing = true
+                    AppLog.add("METER", "PACING_ENGINE " + if (refresh.usedRust) "rust" else "fallback")
+                }
+                handler.postDelayed(this, delay)
+            }
         }
     }
 
@@ -132,9 +139,10 @@ object SpeedOverlay {
         val used = meter?.counter()?.usedSince(before) ?: return
         if (!ScreenOffModel.counts(duration, used)) return
         val model = Prefs.screenOffModel(ctx)
-        val unusual = model.isUnusual(duration, used)
-        Prefs.saveScreenOff(ctx, model.learn(duration, used), ScreenOffPeriod(duration, used, unusual))
-        AppLog.add("INSIGHT", if (unusual) "SCREEN_OFF_USE_UNUSUAL" else "SCREEN_OFF_USE_NORMAL")
+        val observation = model.observe(duration,used)
+        Prefs.saveScreenOff(ctx, observation.updated, ScreenOffPeriod(duration, used, observation.unusual))
+        AppLog.add("INSIGHT", if (observation.unusual) "SCREEN_OFF_USE_UNUSUAL" else "SCREEN_OFF_USE_NORMAL")
+        AppLog.add("INSIGHT", "SCREEN_OFF_MODEL " + if (observation.usedRust) "rust" else "fallback")
     }
 
     /** Shows the meter. Returns false if "display over other apps" isn't allowed yet. */
@@ -150,6 +158,7 @@ object SpeedOverlay {
         app = ctx
         meter = SpeedMeter(ctx)
         measurementTicks = 0L
+        reportedPacing = false
         cadence = readCadence(ctx)
         byteUnits = Prefs.byteUnits(ctx)
         lastReading = SpeedMeter.Reading(0.0, 0.0)

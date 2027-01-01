@@ -157,9 +157,11 @@ def expect_passive_arne():
     """The real minified app must both produce a passive estimate and load shared JNI."""
     for _ in range(12):
         logs = adb("logcat", "-d", "-s", "NetworkCore-ARNE:D", check=False)
+        pacing = adb("logcat", "-d", "-s", "NetSpeed-METER:D", check=False)
         if ("event=passive_backend native_symbol=ready" in logs
-                and "event=passive_meter source=android_total_counters estimate=true state=" in logs):
-            print("ok: actual passive ARNE sample and native symbol in minified app")
+                and "event=passive_meter source=android_total_counters estimate=true state=" in logs
+                and "PACING_ENGINE rust" in pacing):
+            print("ok: actual passive ARNE sample and Rust adaptive pacing in minified app")
             return
         time.sleep(1)
     raise SystemExit("minified app did not emit passive ARNE reading/native readiness")

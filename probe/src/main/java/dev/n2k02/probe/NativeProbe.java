@@ -1,0 +1,45 @@
+package dev.n2k02.probe;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.pm.ApplicationInfo;
+import android.os.Bundle;
+import android.util.Log;
+
+/** Separate test-only APK. No product dependencies or privileged simulated data. */
+public final class NativeProbe extends Instrumentation {
+    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
+    private static void check(boolean ok,String reason) { if(!ok)throw new AssertionError(reason); }
+    @Override public void onStart() {
+        Bundle result=new Bundle();
+        try {
+            android.content.Context target=getTargetContext();
+            check("com.netspeed.app".equals(target.getPackageName()),"target package");
+            check((target.getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)==0,"minified target");
+            check(!target.getApplicationInfo().sourceDir.equals(getContext().getApplicationInfo().sourceDir),"separate APKs");
+            ClassLoader loader=target.getClassLoader();
+            Class<?> bridge=Class.forName("com.netspeed.app.NativeMeter",true,loader);
+            check(bridge.getClassLoader()==loader&&bridge.getField("AVAILABLE").getBoolean(null),"loaded target JNI");
+            java.lang.reflect.Method pacing=bridge.getMethod("pacingNative",long[].class,long.class,double.class,boolean.class,long.class);
+            long[] state={-1,-1,-1};
+            long now=0;
+            for(long expected:new long[]{2000,2000,2000,3000,4000,6000}){
+                long next=(Long)pacing.invoke(null,state,2000L,0.0,false,now);
+                check(next==expected,"quiet ramp");now+=next;
+            }
+            check((Long)pacing.invoke(null,state,2000L,Double.NaN,false,now)==2000L,"unknown resets quiet");
+            check((Long)pacing.invoke(null,new long[2],2000L,0.0,false,0L)==-1,"bounded array");
+            java.lang.reflect.Method observe=bridge.getMethod("observeNative",int.class,double.class,double.class,long.class,long.class);
+            double[] m={0,0,0,0};
+            for(int i=0;i<12;i++)m=(double[])observe.invoke(null,(int)m[0],m[1],m[2],3600000L,3000000L);
+            double[] next=(double[])observe.invoke(null,(int)m[0],m[1],m[2],3600000L,400000000L);
+            check(next[0]==13.0&&next[3]==1.0,"unusual detected before learning");
+            check(observe.invoke(null,1,1.0,-1.0,3600000L,0L)==null,"damaged model rejected");
+            result.putString("stream","\nNATIVE_METER_ASSERTIONS_PASSED\n");
+            finish(Activity.RESULT_OK,result);
+        } catch(Throwable failure) {
+            result.putString("stream",Log.getStackTraceString(failure));
+            finish(Activity.RESULT_CANCELED,result);
+        }
+    }
+}

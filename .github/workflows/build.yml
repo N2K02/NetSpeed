@@ -134,6 +134,7 @@ jobs:
             sed -i "1s|^## .*|## $EXPERIMENTAL_TITLE|" release-notes.md
             printf '\nExperimental sequence: %s\n' "$EXPERIMENTAL_NUMBER" >> release-notes.md
           fi
+      - uses: ./.github/actions/meter-rust
       - name: Build APK
         env:
           SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
@@ -173,6 +174,8 @@ jobs:
             --out "${APK_NAME:-$APP-$VERSION}.apk" $APK_INPUT
           rm -rf "$K"
           "$BT/apksigner" verify --print-certs "${APK_NAME:-$APP-$VERSION}.apk" | grep -E "Signer.*(DN|SHA-256 digest)"
+          "$BT/zipalign" -c -P 16 4 "${APK_NAME:-$APP-$VERSION}.apk"
+          python3 native/meter/verify_apk.py "${APK_NAME:-$APP-$VERSION}.apk"
 
       - name: Upload APK (workflow artifact)
         uses: actions/upload-artifact@v7

@@ -1,4 +1,14 @@
 import java.security.MessageDigest
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.testing.Test
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
 
 plugins {
     id("com.android.application")
@@ -200,3 +210,49 @@ tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
 }
 
 verifySharedUpdaterVersion.configure { dependsOn(verifyUpdaterArtifact, verifyNetworkCoreArtifact) }
+
+/** Register generated JNI sources with AGP, so debug/release builds both package the exact native output. */
+abstract class BuildRustMeter @Inject constructor(private val execOps: ExecOperations) : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val nativeSource: DirectoryProperty
+
+    @get:Internal
+    abstract val sdkDirectory: DirectoryProperty
+
+    @get:Internal
+    abstract val cargoTargetDirectory: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun buildLibraries() {
+        execOps.exec {
+            commandLine("bash", nativeSource.file("build.sh").get().asFile.absolutePath,
+                "android", outputDirectory.get().asFile.absolutePath,
+                cargoTargetDirectory.get().asFile.absolutePath, sdkDirectory.get().asFile.absolutePath)
+        }
+    }
+}
+
+val buildRustMeter = tasks.register<BuildRustMeter>("buildRustMeter") {
+    nativeSource.set(rootProject.layout.projectDirectory.dir("native/meter"))
+    sdkDirectory.set(androidComponents.sdkComponents.sdkDirectory)
+    cargoTargetDirectory.set(layout.buildDirectory.dir("rust-meter-target"))
+    outputDirectory.set(layout.buildDirectory.dir("generated/rust-meter-jni"))
+}
+androidComponents.onVariants { variant ->
+    requireNotNull(variant.sources.jniLibs).addGeneratedSourceDirectory(
+        buildRustMeter, BuildRustMeter::outputDirectory)
+}
+
+// A real JNI parity and timing test runs whenever the host library is supplied by CI.
+// Normal JVM-only unit tests retain a tested Kotlin fallback without requiring a host compiler.
+tasks.withType<Test>().configureEach {
+    providers.environmentVariable("NETSPEED_NATIVE_TEST_LIB_DIR").orNull?.let { dir ->
+        systemProperty("java.library.path", dir)
+        systemProperty("netspeed.requireNative", "true")
+        testLogging.showStandardStreams = true
+    }
+}
