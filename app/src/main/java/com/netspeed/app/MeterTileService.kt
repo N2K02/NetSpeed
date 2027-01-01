@@ -52,10 +52,7 @@ class MeterTileService : TileService() {
                 SpeedService.stop(this)
             }
             MeterTileAction.TURN_ON -> {
-                if (!Prefs.setEnabled(this, true)) {
-                    android.widget.Toast.makeText(this, MeterUpdateAdmission.WAIT_MESSAGE, android.widget.Toast.LENGTH_SHORT).show()
-                    return
-                }
+                Prefs.setEnabled(this, true)
                 if (SpeedService.start(this)) PowerRecovery.schedule(this) else openApp()
             }
             MeterTileAction.OPEN_APP -> openApp()

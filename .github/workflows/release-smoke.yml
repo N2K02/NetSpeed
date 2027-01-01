@@ -44,9 +44,9 @@ jobs:
           sign app/build/outputs/apk/release/app-release-unsigned.apk "$smoke/new.apk"
           "$BT/apksigner" verify "$smoke/new.apk"
           "$BT/aapt2" dump xmltree "$smoke/new.apk" --file AndroidManifest.xml > "$smoke/host-manifest.txt"
-          test "$(grep -cF 'rikka.shizuku.ShizukuProvider' "$smoke/host-manifest.txt")" = 1
-          grep -F 'android.permission.INTERACT_ACROSS_USERS_FULL' "$smoke/host-manifest.txt"
-          grep -F 'com.netspeed.app.shizuku' "$smoke/host-manifest.txt"
+          if grep -F 'rikka.shizuku.ShizukuProvider' "$smoke/host-manifest.txt"; then
+            echo 'Obsolete updater provider present' >&2; exit 1
+          fi
           ls -l "$smoke"/*.apk
       - name: Enable KVM access for the hosted emulator
         run: |

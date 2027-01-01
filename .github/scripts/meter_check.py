@@ -373,7 +373,7 @@ picture("end")
 # durations rather than changing the emulator clock or waiting for a real stretch.
 native_results = shell("am instrument -w -r dev.n2k02.probe/.NativeProbe")
 print(native_results)
-if ("NATIVE_METER_ASSERTIONS_PASSED" not in native_results or "NATIVE_UPDATER_ASSERTIONS_PASSED" not in native_results
+if ("NATIVE_METER_ASSERTIONS_PASSED" not in native_results or "MANUAL_UPDATER_ASSERTIONS_PASSED" not in native_results
         or "INSTRUMENTATION_CODE: -1" not in native_results):
     fail("minified native meter probe failed")
 print("Meter check passed")

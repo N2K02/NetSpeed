@@ -117,28 +117,12 @@ class MainActivity : ComponentActivity() {
     private var dataAllowed by mutableStateOf(false)
     private var dataUse by mutableStateOf<DataUseSummary?>(null)
 
-    private var foregroundTicket: AutoCloseable? = null
-    private var admitted by mutableStateOf(false)
-    private var initialEnablePending = true
-
-    private fun enterForeground() {
-        if (foregroundTicket == null) foregroundTicket = MeterUpdateAdmission.shared.begin("foreground")
-        admitted = foregroundTicket != null
-        if (admitted && initialEnablePending) {
-            admitted = Prefs.setEnabled(this, true)
-            if (admitted) {
-                initialEnablePending = false
-                loadPrefs()
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Opening normally still enables the meter. A final reserved install
-        // explicitly defers opening rather than racing process replacement.
-        enterForeground()
+        // Opening normally enables the meter. Installation is user-controlled.
+        Prefs.setEnabled(this, true)
+        loadPrefs()
         savedInstanceState?.let(::restorePage)
         setContent {
             NetSpeedTheme {
@@ -155,7 +139,7 @@ class MainActivity : ComponentActivity() {
                         isAppearanceLightNavigationBars = background.luminance() > .5f
                     }
                 }
-                if (admitted) SettingsScreen() else Text(MeterUpdateAdmission.WAIT_MESSAGE, Modifier.padding(24.dp))
+                SettingsScreen()
             }
         }
     }
@@ -178,21 +162,8 @@ class MainActivity : ComponentActivity() {
         showingAppearance = page[5]
     }
 
-    override fun onStart() { super.onStart(); enterForeground() }
-    override fun onStop() {
-        super.onStop()
-        foregroundTicket?.close()
-        foregroundTicket = null
-    }
-    override fun onDestroy() {
-        foregroundTicket?.close()
-        foregroundTicket = null
-        super.onDestroy()
-    }
-
     override fun onResume() {
         super.onResume()
-        if (!admitted) return
         LiveUpdater.onResume(this)
         // Coming back from the permission screen: start automatically if allowed.
         if (Prefs.enabled(this) && Settings.canDrawOverlays(this)) {
@@ -563,9 +534,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(inFront) {
             while (inFront) {
                 // Always replaced, also by "unavailable": an old total would pass for the current one.
-                val admission = MeterUpdateAdmission.shared.begin("usage-summary") ?: break
-                try { dataUse = withContext(Dispatchers.IO) { DataUsage(this@MainActivity).read() } }
-                finally { admission.close() }
+                dataUse = withContext(Dispatchers.IO) { DataUsage(this@MainActivity).read() }
                 delay(DATA_REFRESH_MS)
             }
         }
@@ -590,12 +559,8 @@ class MainActivity : ComponentActivity() {
                     var result by androidx.compose.runtime.remember { mutableStateOf<LongArray?>(null) }
                     var loading by androidx.compose.runtime.remember { mutableStateOf(true) }
                     LaunchedEffect(Unit) {
-                        val admission = MeterUpdateAdmission.shared.begin("uid-reading") ?: run {
-                            loading = false
-                            return@LaunchedEffect
-                        }
                         try { result = withContext(Dispatchers.IO) { DataUsage(this@MainActivity).topUsage() } }
-                        finally { loading = false; admission.close() }
+                        finally { loading = false }
                     }
                     val rows = result
                     when {

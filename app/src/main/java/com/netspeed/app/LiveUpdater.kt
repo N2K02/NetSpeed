@@ -5,7 +5,6 @@ import android.content.Context
 import android.os.Build
 import dev.n2k02.updater.UpdateConfig
 import dev.n2k02.updater.UpdateInstallGuard
-import dev.n2k02.updater.UpdateStatus
 import dev.n2k02.updater.UpdaterController
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -41,12 +40,12 @@ internal object LiveUpdater {
             experimentalEnabled = experimentalEnabled.value,
         ),
         offerPreferences = prefs(),
-    ).also { it.configureAutoInstall(MeterUpdateAdmission.shared) }
+    )
 
     val controller: UpdaterController get() = requireNotNull(instance)
 
     fun setExperimentalEnabled(enabled: Boolean) {
-        if (enabled == experimentalEnabled.value || controller.autoInstallRunning.value) return
+        if (enabled == experimentalEnabled.value) return
         controller.cancel()
         prefs().edit().putBoolean("experimentalEnabled", enabled).apply()
         experimentalEnabled.value = enabled

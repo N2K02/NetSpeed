@@ -36,7 +36,7 @@ class NetSpeedOverlayLifecycleTest {
             .substringBefore("private fun promoteToForeground()")
         assertTrue(destroy.contains("SpeedOverlay.stop()"))
         assertTrue(service.contains("return START_STICKY"))
-        assertTrue(service.contains("if (serviceTicket == null || !Prefs.enabled(this))"))
+        assertTrue(service.contains("if (!Prefs.enabled(this))"))
     }
 
     @Test fun samplingDoesNotChangeUserSelectedIntervalOrVpnAccounting() {

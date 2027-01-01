@@ -17,12 +17,6 @@ import android.os.IBinder
 /** Foreground host for the enabled speed overlay; sticky restarts re-check the saved setting. */
 class SpeedService : Service() {
     private var powerReceiverRegistered = false
-    private var serviceTicket: AutoCloseable? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        serviceTicket = MeterUpdateAdmission.shared.begin("foreground-service")
-    }
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             // Charge connected or battery saver disabled: restore a missing/stalled overlay.
@@ -49,8 +43,6 @@ class SpeedService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         AppLog.init(applicationContext)
-        // onCreate reserves actual service lifetime before consuming a pending start.
-        intent?.getLongExtra(EXTRA_START_ADMISSION, -1L)?.let(MeterUpdateAdmission.shared::finishStart)
         // Android stops the whole app when a service started for the foreground ends before it
         // was promoted, so promote first and check the setting afterwards.
         try {
@@ -61,7 +53,7 @@ class SpeedService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (serviceTicket == null || !Prefs.enabled(this)) {
+        if (!Prefs.enabled(this)) {
             AppLog.add("SERVICE", "METER_START_REJECTED")
             SpeedOverlay.stop()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -87,8 +79,6 @@ class SpeedService : Service() {
         // A stopped foreground host must not leave an orphan polling overlay.
         // START_STICKY recreates and reattaches it when Android restarts us.
         SpeedOverlay.stop()
-        serviceTicket?.close()
-        serviceTicket = null
         super.onDestroy()
     }
 
@@ -122,22 +112,19 @@ class SpeedService : Service() {
     companion object {
         private const val CHANNEL_ID = "netspeed_service"
         private const val NOTIFICATION_ID = 4101
-        private const val EXTRA_START_ADMISSION = "meter_start_admission"
 
         fun start(context: Context): Boolean {
             val ctx = context.applicationContext
-            val admission = MeterUpdateAdmission.shared.beginStart() ?: return false
+            if (!Prefs.enabled(ctx)) return false
             AppLog.init(ctx)
             if (!SpeedOverlay.start(ctx)) {
                 AppLog.add("SERVICE", "OVERLAY_PERMISSION_OR_START_FAILED")
-                MeterUpdateAdmission.shared.finishStart(admission)
                 return false
             }
-            val started = runCatching { ctx.startForegroundService(Intent(ctx, SpeedService::class.java).putExtra(EXTRA_START_ADMISSION, admission)) }
+            val started = runCatching { ctx.startForegroundService(Intent(ctx, SpeedService::class.java)) }
                 .onFailure { AppLog.add("SERVICE", "FOREGROUND_START_REJECTED") }.isSuccess
             if (!started) {
                 SpeedOverlay.stop()
-                MeterUpdateAdmission.shared.finishStart(admission)
             }
             return started
         }
@@ -148,7 +135,6 @@ class SpeedService : Service() {
             PowerRecovery.cancel(ctx)
             SpeedOverlay.stop()
             runCatching { ctx.stopService(Intent(ctx, SpeedService::class.java)) }
-                .onSuccess { stopped -> if (stopped) MeterUpdateAdmission.shared.stoppedRequests() }
                 .onFailure { AppLog.add("SERVICE", "METER_STOP_FAILED") }
         }
     }

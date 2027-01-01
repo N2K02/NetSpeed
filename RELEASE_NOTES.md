@@ -1,9 +1,9 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-297 -->
+<!-- Compared with: experimental-pr-63-run-300 -->
 
-- Improved: Removed redundant native calls for counter arithmetic and overlay positioning while preserving checked results and cutout handling.
+- Changed: Shared updater now uses verified manual installation only and the hardened full NetworkCore; removed obsolete privileged installer integration.
 
 ## Stable
 <!-- Compared with: v7.6 -->
@@ -15,4 +15,4 @@
 - Changed: Home and grouped Settings use a neutral charcoal dark palette; overlay colors remain customizable.
 - Improved: Shared APK updater metadata handling.
 - Improved: The speed meter stays visible and touch-through in ordinary fullscreen apps.
-- Improved: Adaptive Android control colors and optional idle-only verified Shizuku updates.
+- Improved: Adaptive Android control colors and verified manual updates.
