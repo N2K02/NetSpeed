@@ -323,8 +323,13 @@ fn rank_usage(rows: &mut [[i64; 3]]) -> Option<usize> {
         slot[2] = slot[2].checked_add(mobile)?;
         slot[1].checked_add(slot[2])?;
     }
-    rows[..used].sort_unstable_by_key(|r| (core::cmp::Reverse(r[1]+r[2]), r[0]));
-    Some(used.min(5))
+    // Only five entries are returned. Partition in linear time instead of
+    // sorting every aggregated UID by total; sort the selected prefix only.
+    let key=|r:&[i64;3]|(core::cmp::Reverse(r[1]+r[2]),r[0]);
+    let count=used.min(5);
+    if used>count {rows[..used].select_nth_unstable_by_key(count,key);}
+    rows[..count].sort_unstable_by_key(key);
+    Some(count)
 }
 
 /// # Safety
@@ -345,6 +350,33 @@ mod usage_tests {
         assert_eq!(rank_usage(&mut rows), Some(2));
         assert_eq!(&rows[..2], &[[10,100,0], [11,20,80]]);
         assert_eq!(rank_usage(&mut []), Some(0));
+    }
+    #[test]
+    fn top_five_matches_full_reference_with_duplicate_uids_and_ties() {
+        for count in [0,1,4,5,6,31,1024,8192] {
+            let mut seed=31u64;
+            let mut rows=Vec::new();
+            let mut grouped=std::collections::BTreeMap::<i64,(i64,i64)>::new();
+            for i in 0..count {
+                seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let uid=if i%17==0 {-4} else {((seed>>32)%997) as i64};
+                let wifi=((seed>>16)%13) as i64;
+                let mobile=(seed%13) as i64;
+                rows.push([uid,wifi,mobile]);
+                if uid>=0 && wifi+mobile>0 {
+                    let entry=grouped.entry(uid).or_default();
+                    entry.0+=wifi;entry.1+=mobile;
+                }
+            }
+            let mut expected:Vec<_>=grouped.into_iter().map(|(uid,(w,m))|[uid,w,m]).collect();
+            expected.sort_by_key(|r|(core::cmp::Reverse(r[1]+r[2]),r[0]));
+            expected.truncate(5);
+            assert_eq!(rank_usage(&mut rows),Some(expected.len()));
+            assert_eq!(&rows[..expected.len()],expected.as_slice());
+        }
+        let mut ties=[[9,3,0],[8,0,3],[7,2,1],[6,3,0],[5,1,2],[4,3,0]];
+        assert_eq!(rank_usage(&mut ties),Some(5));
+        assert_eq!(ties.map(|r|r[0])[..5],[4,5,6,7,8]);
     }
     #[test]
     fn bounds_and_rejects_invalid_snapshots() {

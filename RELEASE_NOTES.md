@@ -1,9 +1,9 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-293 -->
+<!-- Compared with: experimental-pr-63-run-296 -->
 
-- Changed: Speed overlay positioning uses the existing Rust engine for screen bounds, insets and cutouts, preserving the existing touch-through window behavior.
+- Improved: Native daily app usage selects the five highest-usage apps without sorting every aggregated UID twice; ties retain the same ordering.
 
 ## Stable
 <!-- Compared with: v7.6 -->
