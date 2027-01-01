@@ -300,3 +300,59 @@ mod tick_tests{
         assert_eq!(netspeed_counter_interval(100,501,0,600000,false,true),-1);
     }
 }
+
+// Each row is [uid, wifi bytes, mobile bytes]. NetworkStats summaries
+// already attribute VPN traffic. Never halve these or add a tunnel total.
+// Compact in place to keep the no_std build allocation-free.
+fn rank_usage(rows: &mut [[i64; 3]]) -> Option<usize> {
+    if rows.len() > 8192 { return None; }
+    rows.sort_unstable_by_key(|r| r[0]);
+    let mut used = 0;
+    for index in 0..rows.len() {
+        let [uid, wifi, mobile] = rows[index];
+        // Android uses negative UIDs for removed apps and tethering.
+        if uid < 0 { continue; }
+        if uid > i32::MAX as i64 || wifi < 0 || mobile < 0 { return None; }
+        if wifi == 0 && mobile == 0 { continue; }
+        if used == 0 || rows[used-1][0] != uid {
+            rows[used] = [uid, 0, 0];
+            used += 1;
+        }
+        let slot = &mut rows[used-1];
+        slot[1] = slot[1].checked_add(wifi)?;
+        slot[2] = slot[2].checked_add(mobile)?;
+        slot[1].checked_add(slot[2])?;
+    }
+    rows[..used].sort_unstable_by_key(|r| (core::cmp::Reverse(r[1]+r[2]), r[0]));
+    Some(used.min(5))
+}
+
+/// # Safety
+/// JNI owns a private, writable copy of len aligned 64-bit counters.
+#[no_mangle]
+pub unsafe extern "C" fn netspeed_top_usage(data: *mut i64, len: usize) -> i32 {
+    if data.is_null() || len > 3 * 8192 || len % 3 != 0 { return -1; }
+    let rows = unsafe { core::slice::from_raw_parts_mut(data.cast::<[i64; 3]>(), len/3) };
+    rank_usage(rows).map_or(-1, |count| (count * 3) as i32)
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+    #[test]
+    fn ranks_across_states_and_transports_without_vpn_scaling() {
+        let mut rows = [[11, 0, 60], [10, 100, 0], [11, 20, 0], [-4, 800, 0], [11, 0, 20], [9, 0, 0]];
+        assert_eq!(rank_usage(&mut rows), Some(2));
+        assert_eq!(&rows[..2], &[[10,100,0], [11,20,80]]);
+        assert_eq!(rank_usage(&mut []), Some(0));
+    }
+    #[test]
+    fn bounds_and_rejects_invalid_snapshots() {
+        let mut rows = [[1,1,0], [2,2,0], [3,3,0], [4,4,0], [5,5,0], [6,6,0]];
+        assert_eq!(rank_usage(&mut rows), Some(5));
+        assert_eq!(rows[0][0], 6);
+        assert_eq!(rank_usage(&mut [[0,-1,0]]), None);
+        assert_eq!(rank_usage(&mut [[0,i64::MAX,0], [0,1,0]]), None);
+        assert_eq!(rank_usage(&mut [[0,i64::MAX,1]]), None);
+    }
+}

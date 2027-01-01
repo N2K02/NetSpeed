@@ -531,6 +531,33 @@ class MainActivity : ComponentActivity() {
                     DataPeriod("Used this month", dataUse?.month, Modifier.weight(1f))
                 }
             }
+            if (inFront && NativeMeter.AVAILABLE) {
+                var show by androidx.compose.runtime.remember { mutableStateOf(false) }
+                FilledTonalButton(onClick = { show = !show }) {
+                    Text(if (show) "Hide usage by UID" else "Show top UIDs today")
+                }
+                if (show) {
+                    var result by androidx.compose.runtime.remember { mutableStateOf<LongArray?>(null) }
+                    var loading by androidx.compose.runtime.remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) {
+                        result = withContext(Dispatchers.IO) { DataUsage(this@MainActivity).topUsage() }
+                        loading = false
+                    }
+                    val rows = result
+                    when {
+                        loading -> Text("Reading usage…")
+                        rows == null -> Text("Usage by UID unavailable")
+                        rows.isEmpty() -> Text("No UID usage reported")
+                        else -> {
+                            Text("Snapshot from Android. Apps can share a UID.", style = MaterialTheme.typography.bodySmall)
+                            for (i in rows.indices step 3) {
+                                Text("UID ${rows[i]} · Wi-Fi ${DataText.bytes(rows[i+1])} · Mobile ${DataText.bytes(rows[i+2])}",
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

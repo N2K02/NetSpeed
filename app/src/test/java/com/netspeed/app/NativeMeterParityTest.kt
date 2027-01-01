@@ -6,6 +6,18 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class NativeMeterParityTest {
+
+    @Test fun usageBridgeGroupsAndBoundsRowsWithoutEditingInput() {
+        nativeRequired()
+        val rows = longArrayOf(12, 10, 0, 11, 1, 0, 12, 0, 12)
+        val saved = rows.copyOf()
+        assertArrayEquals(longArrayOf(12, 10, 12, 11, 1, 0), NativeMeter.topUsageNative(rows))
+        assertArrayEquals(saved, rows)
+        assertNull(NativeMeter.topUsageNative(longArrayOf(1)))
+        assertNull(NativeMeter.topUsageNative(LongArray(8193 * 3)))
+        assertArrayEquals(longArrayOf(), NativeMeter.topUsageNative(longArrayOf()))
+    }
+
     private fun nativeRequired() {
         if(System.getProperty("netspeed.requireNative")=="true") assertTrue(NativeMeter.AVAILABLE)
         else assumeTrue(NativeMeter.AVAILABLE)

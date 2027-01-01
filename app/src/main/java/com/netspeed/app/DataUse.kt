@@ -38,7 +38,7 @@ internal object DataPeriods {
 /**
  * Today's and this month's totals from the counters Android keeps anyway, so NetSpeed needs no
  * background work for them and they are right from the first day. Android asks the user for
- * usage access first. Only totals are read, never which apps used them.
+ * usage access first. Scheduled reads only collect totals. UID breakdowns require an explicit tap.
  */
 internal class DataUsage(context: Context) {
     private val app = context.applicationContext
@@ -70,6 +70,40 @@ internal class DataUsage(context: Context) {
             if (mobile) ConnectivityManager.TYPE_MOBILE else ConnectivityManager.TYPE_WIFI, null, start, end,
         )?.let { CounterAccounting.total(it.rxBytes,it.txBytes) }
     }.getOrNull()
+
+
+    /** Explicit, foreground-only snapshot. Never saved or added to the periodic meter. */
+    @Suppress("DEPRECATION")
+    fun topUsage(now: ZonedDateTime = ZonedDateTime.now()): LongArray? {
+        if (!NativeMeter.AVAILABLE) return null
+        return try {
+            if (!allowed()) return null
+            val service = app.getSystemService(NetworkStatsManager::class.java) ?: return null
+            val rows = LongArray(8192 * 3)
+            var size = 0
+            val start = DataPeriods.startOfToday(now)
+            val end = now.toInstant().toEpochMilli()
+            val bucket = android.app.usage.NetworkStats.Bucket()
+            for (type in listOf(ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE)) {
+                val mobile = type == ConnectivityManager.TYPE_MOBILE
+                if (mobile && !app.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) continue
+                val stats = service.querySummary(type, null, start, end) ?: return null
+                try {
+                    while (stats.hasNextBucket()) {
+                        if (size == rows.size || !stats.getNextBucket(bucket)) return null
+                        rows[size++] = bucket.uid.toLong()
+                        val bytes = CounterAccounting.total(bucket.rxBytes, bucket.txBytes) ?: return null
+                        rows[size++] = if (mobile) 0L else bytes
+                        rows[size++] = if (mobile) bytes else 0L
+                    }
+                } finally {
+                    stats.close()
+                }
+            }
+            if (allowed()) NativeMeter.topUsageNative(rows.copyOf(size)) else null
+        } catch (_: RuntimeException) { null }
+          catch (_: LinkageError) { null }
+    }
 
     companion object {
         /**

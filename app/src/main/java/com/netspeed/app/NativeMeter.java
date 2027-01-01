@@ -2,6 +2,7 @@ package com.netspeed.app;
 
 /** Optional app-owned numerical policy; Android still owns the sampler and lifecycle. */
 public final class NativeMeter {
+    public static native long[] topUsageNative(long[] rows);
     private NativeMeter() {}
     public static final boolean AVAILABLE;
     static {
