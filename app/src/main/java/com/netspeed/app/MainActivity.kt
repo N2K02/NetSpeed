@@ -31,6 +31,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalDensity
@@ -321,14 +325,10 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Card(Modifier.fillMaxWidth()) {
-                            androidx.compose.material3.ListItem(
-                                headlineContent = { Text("Start on boot") },
-                                supportingContent = { Text("Automatically restart the network meter after your phone restarts") },
-                                leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
-                                modifier = Modifier.clickable { startOnBoot = !startOnBoot; Prefs.setStartOnBoot(this@MainActivity, startOnBoot) },
-                                trailingContent = { Switch(checked = startOnBoot, onCheckedChange = { startOnBoot = it; Prefs.setStartOnBoot(this@MainActivity, it) }) },
-                            )
+                        N2K02SettingsGroup(title = "Automatic startup") {
+                            N2K02SettingsToggleRow(title = "Start on boot", icon = Icons.Rounded.RestartAlt,
+                                subtitle = "Automatically restart the network meter after your phone restarts",
+                                checked = startOnBoot, onCheckedChange = { startOnBoot = it; Prefs.setStartOnBoot(this@MainActivity, it) })
                         }
                     }
                     if (!batteryOk) item {
@@ -367,91 +367,44 @@ class MainActivity : ComponentActivity() {
                     item { PositionCard() }
                 }
             } else if (showingSettings) {
-                // Same mRadio Settings typography, alignment and section spacing.
                 LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = 12.dp, end = 12.dp,
-                        top = padding.calculateTopPadding() + 8.dp,
-                        bottom = padding.calculateBottomPadding() + 24.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp,
+                        top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Text(
-                            "Network",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 8.dp),
-                        )
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Network refresh") },
-                            supportingContent = { Text("Update download and upload every $interval sec") },
-                            leadingContent = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-                            trailingContent = { Text("${interval}s", color = MaterialTheme.colorScheme.primary) },
-                            modifier = Modifier.clickable {
-                                showingNetworkRefresh = true
-                                showingStartup = false
-                                showingSettings = false
-                            },
-                        )
+                        N2K02SettingsGroup(title = "Network") {
+                            N2K02SettingsRow(title = "Network refresh", icon = Icons.Rounded.Refresh,
+                                subtitle = "Update download and upload every $interval sec",
+                                trailing = { Text("${interval}s", color = MaterialTheme.colorScheme.primary) },
+                                onClick = { showingNetworkRefresh = true; showingStartup = false; showingSettings = false })
+                            N2K02SettingsDivider()
+                            N2K02SettingsRow(title = "Overlay position", icon = Icons.Rounded.Tune,
+                                subtitle = "Adjust the horizontal and vertical position of the speed meter",
+                                onClick = { showingOverlayPosition = true; showingNetworkRefresh = false; showingStartup = false; showingSettings = false })
+                            N2K02SettingsDivider()
+                            N2K02SettingsRow(title = "Appearance", icon = Icons.Rounded.Palette,
+                                subtitle = "Text size, text colour and speed units",
+                                onClick = { showingAppearance = true; showingSettings = false })
+                            N2K02SettingsDivider()
+                            N2K02SettingsRow(title = "Startup", icon = Icons.Rounded.RestartAlt,
+                                subtitle = if (startOnBoot) "Starts automatically after reboot" else "Manual start after reboot",
+                                onClick = { showingStartup = true; showingSettings = false })
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                N2K02SettingsDivider()
+                                N2K02SettingsRow(title = "Quick Settings tile", icon = Icons.Rounded.ToggleOn,
+                                    subtitle = "Add a tile that turns the meter on or off",
+                                    onClick = { MeterTileService.requestAdd(this@MainActivity) })
+                            }
+                        }
                     }
                     item {
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Overlay position") },
-                            supportingContent = { Text("Adjust the horizontal and vertical position of the speed meter") },
-                            leadingContent = { Icon(Icons.Rounded.Tune, contentDescription = null) },
-                            trailingContent = { Text("›", color = MaterialTheme.colorScheme.primary) },
-                            modifier = Modifier.clickable {
-                                showingOverlayPosition = true
-                                showingNetworkRefresh = false
-                                showingStartup = false
-                                showingSettings = false
-                            },
-                        )
-                    }
-                    item {
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Appearance") },
-                            supportingContent = { Text("Text size, text colour and speed units") },
-                            leadingContent = { Icon(Icons.Rounded.Palette, contentDescription = null) },
-                            trailingContent = { Text("›", color = MaterialTheme.colorScheme.primary) },
-                            modifier = Modifier.clickable { showingAppearance = true; showingSettings = false },
-                        )
-                    }
-                    item {
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Startup") },
-                            supportingContent = { Text(if (startOnBoot) "Starts automatically after reboot" else "Manual start after reboot") },
-                            leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
-                            trailingContent = { Text("›", color = MaterialTheme.colorScheme.primary) },
-                            modifier = Modifier.clickable { showingStartup = true; showingSettings = false },
-                        )
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) item {
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Quick Settings tile") },
-                            supportingContent = { Text("Add a tile that turns the meter on or off") },
-                            leadingContent = { Icon(Icons.Rounded.ToggleOn, contentDescription = null) },
-                            modifier = Modifier.clickable { MeterTileService.requestAdd(this@MainActivity) },
-                        )
-                    }
-                    item {
-                        Text(
-                            "App information",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 12.dp),
-                        )
-
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("About & updates") },
-                            supportingContent = {
-                                Text(if (updateStatus.hasPendingUpdate()) "A new update is available" else "Version and update checks")
-                            },
-                            leadingContent = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
-                            trailingContent = { dev.n2k02.updater.N2K02UpdateBadge(updateStatus) },
-                            modifier = Modifier.clickable { showingUpdates = true },
-                        )
+                        N2K02SettingsGroup(title = "App information") {
+                            N2K02SettingsRow(title = "About & updates", icon = Icons.Rounded.SystemUpdate,
+                                subtitle = if (updateStatus.hasPendingUpdate()) "A new update is available" else "Version and update checks",
+                                trailing = { dev.n2k02.updater.N2K02UpdateBadge(updateStatus) },
+                                onClick = { showingUpdates = true })
+                        }
                     }
                 }
             } else {
@@ -688,15 +641,23 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun LabelWithValue(label: String, value: String) {
-        Row {
-            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (useSingleDashboardColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge)
+                    Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+            } else Row {
+                Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 
     @Composable
-    private fun NetworkRefreshCard() = SettingCard {
-        Text("Network refresh", style = MaterialTheme.typography.titleMedium)
+    private fun NetworkRefreshCard() = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingCard {
+        Text("Sampling interval", style = MaterialTheme.typography.titleMedium)
         Text(
             "Choose how often download and upload speeds are sampled and shown in the status bar.",
             style = MaterialTheme.typography.bodyMedium,
@@ -721,21 +682,11 @@ class MainActivity : ComponentActivity() {
             Text("1 sec", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("10 sec", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(16.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.clickable { changeAutomaticRefresh(!automaticRefresh) },
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Save battery automatically", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Checks less often while the network is quiet or Battery Saver is on, and returns to your interval as soon as data flows.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = automaticRefresh, onCheckedChange = ::changeAutomaticRefresh)
+        }
+        N2K02SettingsGroup(title = "Automatic refresh") {
+            N2K02SettingsToggleRow(title = "Save battery automatically", icon = Icons.Rounded.Refresh,
+                subtitle = "Checks less often while the network is quiet or Battery Saver is on, and returns to your interval as soon as data flows.",
+                checked = automaticRefresh, onCheckedChange = ::changeAutomaticRefresh)
         }
     }
 
@@ -768,14 +719,24 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Choice(options: List<Pair<Int, String>>, current: Int, onPick: (Int) -> Unit) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, (value, label) ->
-                SegmentedButton(
-                    selected = value == current,
-                    onClick = { onPick(value) },
-                    shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
-                    label = { Text(label) },
-                )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (useSingleDashboardColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+                Column {
+                    options.forEach { (value, label) ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(selected = value == current, role = Role.RadioButton, onClick = { onPick(value) }),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f))
+                            RadioButton(selected = value == current, onClick = null)
+                        }
+                    }
+                }
+            } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { i, (value, label) ->
+                    SegmentedButton(selected = value == current, onClick = { onPick(value) },
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
+                        modifier = Modifier.heightIn(min = 48.dp), label = { Text(label) })
+                }
             }
         }
     }

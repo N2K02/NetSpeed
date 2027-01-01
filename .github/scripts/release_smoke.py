@@ -232,11 +232,28 @@ for number, path in enumerate(CONFIG["pages"], start=2):
         wait_for_match(path["someMatch"])
     if path["name"] == "Home":
         expect_passive_arne()
+    if path["name"] == "Updates":
+        tap("Experimental updates")
+        for _ in range(15):
+            if "Rust metadata array scan active" in adb("logcat", "-d", "-s", "N2K02Updater:I", check=False):
+                print("ok: shared updater Rust metadata array scanner active in signed app")
+                break
+            time.sleep(3)
+        else:
+            raise SystemExit("signed app manual experimental update check did not emit the Rust metadata scanner marker")
+        tap("Experimental updates")  # restore the default in this disposable emulator
+
     screenshot(f"{number:02d}-{re.sub('[^a-z0-9]+', '-', path['name'].lower())}")
     assert_healthy(path["name"])
     for _ in range(path.get("back", 0)):
         shell("input keyevent BACK")
         time.sleep(1.5)
+
+tap("Settings")
+wait_for("Network")
+wait_for("Network refresh")
+ui_variant(PACKAGE, OUT, "Quit", additional_labels=("Network refresh", "Overlay position"),
+    screenshot_name="settings-grouped-dark-large-font")
 
 # Settings and its subpages have already been exercised. Revisit the real Home
 # graph/rate dashboard to verify rather than only photograph the Settings page.

@@ -29,19 +29,19 @@ class NetSpeedNavigationContractTest {
         assertFalse(home.contains("EnableCard()"))
         assertFalse(home.contains("Show in status bar"))
         assertTrue(home.contains("openOverlayPermission"))
-        assertFalse(home.contains("headlineContent = { Text(\"Settings\") }"))
+        assertFalse(home.contains("title = \"Settings\""))
         assertFalse(home.contains("About & updates"))
     }
 
     @Test fun settingsContainsNetworkRefreshAndUpdatesSubmenus() {
         val (_, settings) = pages()
-        assertTrue(settings.contains("headlineContent = { Text(\"Network refresh\") }"))
+        assertTrue(settings.contains("title = \"Network refresh\""))
         assertTrue(settings.contains("showingNetworkRefresh = true"))
         assertTrue(settings.contains("Update download and upload every"))
         assertTrue(screen().contains("showingNetworkRefresh = false; showingSettings = true"))
-        assertTrue(settings.contains("headlineContent = { Text(\"About & updates\") }"))
+        assertTrue(settings.contains("title = \"About & updates\""))
         assertTrue(settings.contains("showingUpdates = true"))
-        assertTrue(settings.contains("headlineContent = { Text(\"Appearance\") }"))
+        assertTrue(settings.contains("title = \"Appearance\""))
         assertTrue(screen().contains("item { LookCard() }"))
         assertFalse(settings.contains("SpeedCard()"))
         assertFalse(settings.contains("EnableCard()"))
