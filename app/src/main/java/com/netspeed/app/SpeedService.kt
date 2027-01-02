@@ -115,6 +115,7 @@ class SpeedService : Service() {
 
         fun start(context: Context): Boolean {
             val ctx = context.applicationContext
+            if (!Prefs.enabled(ctx)) return false
             AppLog.init(ctx)
             if (!SpeedOverlay.start(ctx)) {
                 AppLog.add("SERVICE", "OVERLAY_PERMISSION_OR_START_FAILED")
@@ -122,7 +123,9 @@ class SpeedService : Service() {
             }
             val started = runCatching { ctx.startForegroundService(Intent(ctx, SpeedService::class.java)) }
                 .onFailure { AppLog.add("SERVICE", "FOREGROUND_START_REJECTED") }.isSuccess
-            if (!started) SpeedOverlay.stop()
+            if (!started) {
+                SpeedOverlay.stop()
+            }
             return started
         }
 

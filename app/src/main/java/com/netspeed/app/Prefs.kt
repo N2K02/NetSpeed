@@ -15,7 +15,10 @@ object Prefs {
     /** Whether Android should restart the meter after device boot or app replacement. */
     fun startOnBoot(ctx: Context) = sp(ctx).getBoolean("start_on_boot", true)
     fun setStartOnBoot(ctx: Context, value: Boolean) = sp(ctx).edit().putBoolean("start_on_boot", value).apply()
-    fun setEnabled(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("enabled", v).apply()
+    fun setEnabled(ctx: Context, v: Boolean): Boolean {
+        sp(ctx).edit().putBoolean("enabled", v).apply()
+        return true
+    }
 
     /** Refresh interval in seconds: 1–10 (default 2). */
     fun intervalSec(ctx: Context) = sp(ctx).getInt("interval", 2).coerceIn(1, 10)

@@ -14,12 +14,30 @@ internal data class ScreenOffPeriod(val durationMs: Long, val bytes: Long, val u
  */
 internal data class ScreenOffModel(val count: Int = 0, val mean: Double = 0.0, val variance: Double = 0.0) {
 
-    fun isUnusual(durationMs: Long, bytes: Long): Boolean {
+    internal data class Observation(val updated: ScreenOffModel, val unusual: Boolean, val usedRust: Boolean)
+
+    /** One native transition for the completed stretch; compare before learning. */
+    fun observe(durationMs: Long, bytes: Long, allowNative: Boolean = true): Observation {
+        if (allowNative && NativeMeter.AVAILABLE && counts(durationMs,bytes)) {
+            val r = try { NativeMeter.observeNative(count,mean,variance,durationMs,bytes) }
+                catch (_: LinkageError) { null } catch (_: SecurityException) { null }
+            if (r != null && r.size == 4 && r[0].isFinite() && r[0] == r[0].toInt().toDouble() &&
+                r[0].toInt() in 1..1000 && r[1].isFinite() && r[2].isFinite() && r[2] >= 0 &&
+                (r[3] == 0.0 || r[3] == 1.0))
+                return Observation(ScreenOffModel(r[0].toInt(),r[1],r[2]),r[3] == 1.0,true)
+        }
+        return Observation(learnKotlin(durationMs,bytes), unusualKotlin(durationMs,bytes),false)
+    }
+
+    fun isUnusual(durationMs: Long, bytes: Long): Boolean = observe(durationMs,bytes).unusual
+    fun learn(durationMs: Long, bytes: Long): ScreenOffModel = observe(durationMs,bytes).updated
+
+    private fun unusualKotlin(durationMs: Long, bytes: Long): Boolean {
         if (count < MIN_STRETCHES || bytes < MIN_BYTES || !counts(durationMs, bytes)) return false
         return level(durationMs, bytes) > mean + 2.5 * maxOf(sqrt(variance), MIN_SPREAD)
     }
 
-    fun learn(durationMs: Long, bytes: Long): ScreenOffModel {
+    private fun learnKotlin(durationMs: Long, bytes: Long): ScreenOffModel {
         if (!counts(durationMs, bytes)) return this
         val value = level(durationMs, bytes)
         if (count == 0) return ScreenOffModel(1, value, 0.0)
@@ -49,5 +67,33 @@ internal data class ScreenOffModel(val count: Int = 0, val mean: Double = 0.0, v
         fun restored(count: Int, mean: Float, variance: Float): ScreenOffModel =
             if (count <= 0 || !mean.isFinite() || !variance.isFinite() || variance < 0f) ScreenOffModel()
             else ScreenOffModel(count, mean.toDouble(), variance.toDouble())
+    }
+}
+
+/** Whole screen-off accounting session, with Android reading counters only on
+ * the existing two screen events. No background poll or native timer. */
+internal class ScreenOffSession {
+    private var before:SpeedMeter.Counter?=null
+    private var start=0L
+    val pending:Boolean get()=before!=null
+    fun reset(){before=null;start=0L}
+    fun begin(now:Long,counter:SpeedMeter.Counter?){start=now;before=counter}
+    fun finish(now:Long,counter:SpeedMeter.Counter?):ScreenOffPeriod?{
+        val old=before?:return null
+        val from=start
+        reset()
+        if(counter==null||from<0||now<from)return null
+        val duration=now-from
+        val value=if(old.bytes<0||counter.bytes<old.bytes||counter.vpn!=old.vpn)null
+            else counter.usedSince(old)
+        if(value==null||!ScreenOffModel.counts(duration,value))return null
+        return ScreenOffPeriod(duration,value,false)
+    }
+}
+
+/** One checked cumulative counter sum used by passive and usage-stat paths. */
+internal object CounterAccounting {
+    fun total(rx:Long,tx:Long):Long? {
+        return if(rx<0||tx<0||rx>Long.MAX_VALUE-tx)null else rx+tx
     }
 }

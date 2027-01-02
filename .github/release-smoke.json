@@ -7,8 +7,8 @@
   "touch": "Settings",
   "tile": {"component": "com.netspeed.app/.MeterTileService", "service": "SpeedService"},
   "pages": [
-    {"name": "Home", "tap": ["Home"], "expect": ["Download", "Recent peak", "Used today", "Used this month", "Data since your phone started"], "someMatch": "(Wi-Fi|Mobile) [1-9].*"},
-    {"name": "Settings", "tap": ["Settings"], "expect": ["Network refresh", "Quick Settings tile"]},
+    {"name": "Home", "tap": ["Home"], "expect": ["Download", "Upload", "Recent peak", "Used today", "Used this month", "Data since your phone started"], "someMatch": "(Wi-Fi|Mobile) [1-9].*"},
+    {"name": "Settings", "tap": ["Settings"], "expect": ["Network", "Network refresh", "Quick Settings tile", "App information"]},
     {"name": "Network refresh", "tap": ["Network refresh"], "expect": ["Save battery automatically"], "back": 1},
     {"name": "Overlay position", "tap": ["Overlay position"], "expect": ["Reset position"], "back": 1},
     {"name": "Appearance", "tap": ["Appearance", "Bytes (MB)"], "expect": ["Text colour"], "back": 1},

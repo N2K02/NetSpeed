@@ -9,7 +9,7 @@ class OverlayPositionRecoveryContractTest {
 
     @Test fun overlayPositionIsReachableAndPersistsBothAxes() {
         val activity = source("app/src/main/java/com/netspeed/app/MainActivity.kt")
-        assertTrue(activity.contains("headlineContent = { Text(\"Overlay position\") }"))
+        assertTrue(activity.contains("title = \"Overlay position\""))
         assertTrue(activity.contains("showingOverlayPosition = true"))
         assertTrue(activity.contains("else if (showingOverlayPosition)"))
         assertTrue(activity.contains("item { PositionCard() }"))

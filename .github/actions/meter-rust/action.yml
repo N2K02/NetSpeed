@@ -1,0 +1,16 @@
+name: Prepare pinned Rust meter builds and native tests
+description: Install exact Android cross targets and NDK, run Rust tests and prepare host JNI parity benchmark
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        bash -n native/meter/build.sh
+        rustup toolchain install 1.101.0 --profile minimal
+        rustup target add --toolchain 1.101.0 aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+        sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK is required}}"
+        yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+        "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' >/dev/null
+        bash native/meter/build.sh host "$RUNNER_TEMP/netspeed-host-native" "$RUNNER_TEMP/netspeed-host-cargo"
+        echo "NETSPEED_NATIVE_TEST_LIB_DIR=$RUNNER_TEMP/netspeed-host-native" >> "$GITHUB_ENV"

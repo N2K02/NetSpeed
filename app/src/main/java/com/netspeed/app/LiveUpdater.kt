@@ -5,7 +5,6 @@ import android.content.Context
 import android.os.Build
 import dev.n2k02.updater.UpdateConfig
 import dev.n2k02.updater.UpdateInstallGuard
-import dev.n2k02.updater.UpdateStatus
 import dev.n2k02.updater.UpdaterController
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -16,6 +15,7 @@ internal object LiveUpdater {
     val experimentalEnabled = MutableStateFlow(false)
     val installGuard = UpdateInstallGuard { true }
 
+    @Synchronized
     fun init(context: Context) {
         app = context.applicationContext
         if (instance != null) return

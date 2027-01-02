@@ -7,6 +7,9 @@ responding, closes, or does not show a page that the settings file names.
 """
 from reliability import baseline, ui_variant, quit_app
 import json
+import collections
+import shlex
+import struct
 import os
 from pathlib import Path
 import re
@@ -153,6 +156,103 @@ def expect_service(name, wanted, step):
     raise SystemExit(f"{step}: the service is {'not ' if wanted else 'still '}running")
 
 
+def expect_passive_arne():
+    """The real minified app must both produce a passive estimate and load shared JNI."""
+    for _ in range(12):
+        logs = adb("logcat", "-d", "-s", "NetworkCore-ARNE:D", check=False)
+        pacing = adb("logcat", "-d", "-s", "NetSpeed-METER:D", check=False)
+        if ("event=passive_backend native_symbol=ready" in logs
+                and "event=passive_meter source=android_total_counters estimate=true state=" in logs
+                and "PACING_ENGINE rust" in pacing and "TICK_ENGINE rust" in pacing and "DISPLAY_ENGINE rust" in pacing and "GRAPH_ENGINE rust" in pacing):
+            print("ok: actual passive ARNE sample, Rust adaptive pacing, native display plan and native graph in minified app")
+            return
+        time.sleep(1)
+    raise SystemExit("minified app did not emit passive ARNE reading/native readiness")
+
+
+def guard_marker(marker, timeout=30):
+    end = time.monotonic()+timeout
+    while time.monotonic()<end:
+        if marker in adb("logcat", "-d", "-s", "NetSpeed-UPDATE-GUARD:D", "*:S", check=False):
+            print("ok: actual production guard " + marker)
+            return
+        time.sleep(1)
+    raise SystemExit("Missing actual production guard " + marker)
+
+
+def assert_neutral_updater_panel():
+    titles={"Check for updates","Checking for updates","You're up to date","New update available",
+            "Downloading update","Ready to install","Installation permission needed","Update needs attention"}
+    def visible_titles():
+        return [n for n in nodes() if n.get("text","") in titles]
+    candidates=visible_titles()
+    # The Experimental switch may have scrolled the status card out of view.
+    # Bring the original card back into the viewport, never accept a global fill.
+    for _ in range(3):
+        if candidates: break
+        frame=adb("exec-out","screencap",binary=True)
+        width,height=struct.unpack_from("<II",frame)
+        adb("shell","input","swipe",str(width//2),str(height//3),
+            str(width//2),str(height*3//4),"300")
+        time.sleep(1)
+        candidates=visible_titles()
+    data=adb("exec-out","screencap",binary=True);w,h=struct.unpack_from("<II",data);raw=data[-w*h*4:]
+    for node in candidates:
+        a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
+        if not (0<=a<c<=w and 0<=b<d<=h): continue
+        count=sum(raw[(y*w+x)*4:(y*w+x)*4+3]==bytes((37,37,37))
+                  for y in range(b,d) for x in range(a,c))
+        if count >= (c-a)*(d-b)*.20:
+            print(f"Actual updater panel neutral #252525: {node.get('text')} {count} pixels")
+            return
+    raise SystemExit("Actual dark updater status panel is not the neutral host raised surface")
+
+
+def system_palettes():
+    original = shell("settings get secure theme_customization_overlay_packages").strip()
+    tap("Settings")
+    wait_for("Network refresh")
+    def platform(role,mode):
+        value=shell(f"cmd overlay lookup android android:color/system_{role}_{mode}").strip()
+        match=re.fullmatch(r"(?:@[0-9]{1,10} -> )?(?:#|0x)([0-9a-fA-F]{6}|[0-9a-fA-F]{8})",value)
+        if not match: raise SystemExit(f"Unresolved Android palette role {role}: {value}")
+        rgb=match.group(1)
+        if len(rgb)==8 and rgb[:2].lower()!="ff": raise SystemExit(f"Nonopaque Android role {value}")
+        return tuple(bytes.fromhex(rgb[-6:]))
+    def capture(mode, seed, previous, name):
+        payload=json.dumps({"android.theme.customization.system_palette":seed,"android.theme.customization.theme_style":"TONAL_SPOT"})
+        shell("settings put secure theme_customization_overlay_packages "+shlex.quote(payload))
+        time.sleep(5)
+        end=time.monotonic()+45
+        while time.monotonic()<end:
+            primary,selected=platform("primary",mode),platform("secondary_container",mode)
+            if previous is None or (primary!=previous[0] and selected!=previous[1]):
+                data=adb("exec-out","screencap",binary=True)
+                w,h=struct.unpack_from("<II",data);raw=data[-w*h*4:]
+                colors=collections.Counter(zip(raw[0::4],raw[1::4],raw[2::4]))
+                if colors[primary]>=20 and colors[selected]>=50 and (mode!="dark" or colors[(16,16,16)]>=w*h*.02):
+                    screenshot(name)
+                    print(f"Actual signed NetSpeed {mode} primary={primary} selected={selected}")
+                    return primary,selected
+            time.sleep(1)
+        raise SystemExit(f"Actual NetSpeed UI did not adapt to {mode} seed {seed}")
+    try:
+        shell("cmd uimode night yes")
+        a=capture("dark","006E3C",None,"system-dark-a")
+        capture("dark","B3261E",a,"system-dark-b")
+        shell("cmd uimode night no")
+        b=capture("light","B3261E",None,"system-light-b")
+        capture("light","006E3C",b,"system-light-a")
+        wait_for("Network refresh")
+        tap("Home")
+        wait_for("Download")
+    finally:
+        if original=="null": shell("settings delete secure theme_customization_overlay_packages")
+        else: shell("settings put secure theme_customization_overlay_packages "+shlex.quote(original))
+        shell("cmd uimode night no")
+        time.sleep(2)
+
+
 def check_tile(tile):
     """Off and on from Quick Settings, also when Android has ended the app in between."""
     def click():
@@ -169,10 +269,14 @@ def check_tile(tile):
     expect_service(tile["service"], True, "running before the tile is used")
     click()
     expect_service(tile["service"], False, "the tile turns it off")
+    guard_marker("END foreground-service active=0 idle=true")
     shell(f"am kill {PACKAGE}")
     time.sleep(3)
     click()
     expect_service(tile["service"], True, "the tile turns it on again")
+    guard_marker("BEGIN service-start")
+    guard_marker("BEGIN foreground-service")
+    guard_marker("END service-start pending=0")
     time.sleep(3)
     expect_service(tile["service"], True, "it stays on")
     assert_healthy("tile")
@@ -190,6 +294,7 @@ if OLD_APK != "-":
     launch()
     assert_healthy("current stable starts")
     screenshot("00-stable")
+    baseline(PACKAGE, PACKAGE + "/.MainActivity", OUT / "stable")
     install(NEW_APK, "-r")
 else:
     install(NEW_APK)
@@ -215,12 +320,98 @@ for number, path in enumerate(CONFIG["pages"], start=2):
         wait_for(label, scroll=True)
     if "someMatch" in path:
         wait_for_match(path["someMatch"])
+    if path["name"] == "Home":
+        expect_passive_arne()
+    if path["name"] == "Updates":
+        def experimental_switch():
+            for node in nodes():
+                if node.get("package") != PACKAGE or node.get("checkable") != "true":
+                    continue
+                if any("Experimental updates" in (child.get("text") or child.get("content-desc") or "")
+                       for child in node.iter("node")):
+                    return node
+            return None
+
+        wait_for("Experimental updates", scroll=True)
+        switch = experimental_switch()
+        if switch is None:
+            screenshot("updater-missing-switch")
+            raise SystemExit("Experimental updates has no accessible switch")
+        previous_checked = switch.get("checked")
+        if previous_checked not in ("false", "true"):
+            raise SystemExit("Experimental update switch has no readable state")
+        shell("input tap {} {}".format(*center(switch)))
+        time.sleep(2)
+        actual = experimental_switch()
+        if actual is None or actual.get("checked") == previous_checked:
+            screenshot("updater-toggle-failed")
+            raise SystemExit("Experimental update switch did not change")
+        # The installed stable's default is false. Should this test ever inherit
+        # true, re-enable it to exercise the real list endpoint.
+        if actual.get("checked") == "false":
+            shell("input tap {} {}".format(*center(actual)))
+            time.sleep(2)
+            actual = experimental_switch()
+            if actual is None or actual.get("checked") != "true":
+                screenshot("updater-toggle-failed")
+                raise SystemExit("Experimental update switch did not enable")
+
+        screenshot("updater-enabled")
+        for _ in range(30):
+            if "Rust metadata array scan active" in adb("logcat", "-d", "-s", "N2K02Updater:I", check=False):
+                print("ok: shared updater Rust metadata array scanner active in signed app")
+                break
+            # Only a positively observed upstream rate limit is separated from
+            # native packaging failures (the signed Meter check also directly
+            # exercises object/array/malformed JNI). Never accept parser errors,
+            # generic missing logs, an unresponsive switch or guessed network issues.
+            visible = [n.get("text", "") for n in nodes()]
+            if any("GitHub is limiting update checks from this network (HTTP " in label for label in visible):
+                screenshot("updater-rate-limited")
+                print("note: GitHub explicitly rate-limited the signed app's real update check; separate native probe required")
+                break
+            time.sleep(3)
+        else:
+            screenshot("updater-marker-missing")
+            print("Updater page labels:", [n.get("text", "") for n in nodes() if n.get("text")])
+            print(adb("logcat", "-d", "-s", "N2K02Updater:I", check=False)[-4000:])
+            raise SystemExit("signed app manual experimental update check did not emit the Rust metadata scanner marker")
+        actual = experimental_switch()
+        if actual is None:
+            raise SystemExit("Experimental update switch disappeared")
+        if actual.get("checked") != previous_checked:
+            shell("input tap {} {}".format(*center(actual)))
+            time.sleep(2)
+        restored = experimental_switch()
+        if restored is None or restored.get("checked") != previous_checked:
+            screenshot("updater-restore-failed")
+            raise SystemExit("Experimental update switch did not restore its original state")
+        shell("cmd uimode night yes")
+        time.sleep(4)
+        wait_for("Experimental updates", scroll=True)
+        screenshot("updater-dark")
+        assert_neutral_updater_panel()
+        shell("cmd uimode night no")
+        time.sleep(4)
+
     screenshot(f"{number:02d}-{re.sub('[^a-z0-9]+', '-', path['name'].lower())}")
     assert_healthy(path["name"])
     for _ in range(path.get("back", 0)):
         shell("input keyevent BACK")
         time.sleep(1.5)
 
+tap("Settings")
+wait_for("Network")
+wait_for("Network refresh")
+ui_variant(PACKAGE, OUT, "Quit", additional_labels=("Network refresh", "Overlay position"),
+    screenshot_name="settings-grouped-dark-large-font")
+
+# Settings and its subpages have already been exercised. Revisit the real Home
+# graph/rate dashboard to verify rather than only photograph the Settings page.
+tap("Home")
+wait_for("Download")
+wait_for("Upload")
+wait_for("Recent peak", scroll=True)
 shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
 time.sleep(5)
 assert_healthy("rotation")
@@ -234,6 +425,7 @@ shell("input keyevent HOME")
 time.sleep(2)
 launch()
 assert_healthy("return to the app")
-ui_variant(PACKAGE, OUT, "Quit")
+ui_variant(PACKAGE, OUT, "Quit", additional_labels=("Download", "Upload"))
+system_palettes()
 quit_app(PACKAGE, OUT, services=("SpeedService",), jobs=("PowerRecoveryJobService",))
 print("Release smoke test passed")

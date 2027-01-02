@@ -29,7 +29,18 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import dev.n2k02.theme.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -68,6 +79,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -94,7 +109,7 @@ class MainActivity : ComponentActivity() {
     private var showingAppearance by mutableStateOf(false)
     private var byteUnits by mutableStateOf(false)
     private var automaticRefresh by mutableStateOf(true)
-    private var readings by mutableStateOf<List<SpeedMeter.Reading>>(emptyList())
+    private var readings by mutableStateOf(GraphSnapshot.EMPTY)
     private var totalBytes by mutableStateOf<Long?>(null)
     private var screenOff by mutableStateOf<ScreenOffPeriod?>(null)
     private var startOnBoot by mutableStateOf(true)
@@ -105,12 +120,28 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        LiveUpdater.init(this)
-        // The status-bar meter is always enabled when the app is opened; Quit still stops it.
+        // Opening normally enables the meter. Installation is user-controlled.
         Prefs.setEnabled(this, true)
         loadPrefs()
         savedInstanceState?.let(::restorePage)
-        setContent { NetSpeedTheme { SettingsScreen() } }
+        setContent {
+            NetSpeedTheme {
+                val background = MaterialTheme.colorScheme.background
+                SideEffect {
+                    val argb = background.toArgb()
+                    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(argb))
+                    window.decorView.setBackgroundColor(argb)
+                    @Suppress("DEPRECATION")
+                    window.navigationBarColor = argb
+                    if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+                    WindowInsetsControllerCompat(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = background.luminance() > .5f
+                        isAppearanceLightNavigationBars = background.luminance() > .5f
+                    }
+                }
+                SettingsScreen()
+            }
+        }
     }
 
     /** Rotation and theme changes keep the open page. */
@@ -139,8 +170,8 @@ class MainActivity : ComponentActivity() {
             PowerRecovery.schedule(this)
             SpeedService.start(this)
         }
-        SpeedOverlay.listener = { d, u -> runOnUiThread { down = d; up = u } }
-        SpeedOverlay.onReading = { readings = SpeedOverlay.history.snapshot() }
+        SpeedOverlay.listener = { d, u -> if (homeVisible()) { down = d; up = u } }
+        SpeedOverlay.onReading = { if (homeVisible()) readings = SpeedOverlay.history.graphSnapshot() }
         refresh()
         inFront = true
     }
@@ -163,11 +194,18 @@ class MainActivity : ComponentActivity() {
         automaticRefresh = Prefs.automaticRefresh(this)
     }
 
-    private fun refresh() {
-        allowed = Settings.canDrawOverlays(this)
+    private fun homeVisible() = !showingSettings && !showingUpdates && !showingNetworkRefresh &&
+        !showingOverlayPosition && !showingStartup && !showingAppearance
+
+    private fun refreshVisibleMeter() {
         down = SpeedOverlay.lastDown
         up = SpeedOverlay.lastUp
-        readings = SpeedOverlay.history.snapshot()
+        readings = SpeedOverlay.history.graphSnapshot()
+    }
+
+    private fun refresh() {
+        allowed = Settings.canDrawOverlays(this)
+        if (homeVisible()) refreshVisibleMeter()
         totalBytes = SpeedMeter(this).totalBytes()
         // Back the next day: show nothing until the new day's totals are read.
         if (dataUse?.isFor(java.time.ZonedDateTime.now()) == false) dataUse = null
@@ -208,6 +246,9 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SettingsScreen() {
         val updateStatus by LiveUpdater.controller.status.collectAsState()
+        LaunchedEffect(homeVisible(), inFront) {
+            if (homeVisible() && inFront) refreshVisibleMeter()
+        }
         BackHandler(enabled = showingUpdates) { showingUpdates = false; showingSettings = true }
         BackHandler(enabled = showingStartup) { showingStartup = false; showingSettings = true }
         BackHandler(enabled = showingAppearance) { showingAppearance = false; showingSettings = true }
@@ -258,7 +299,7 @@ class MainActivity : ComponentActivity() {
             bottomBar = {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 4.dp,
+                    tonalElevation = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) 4.dp else 0.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.navigationBarsPadding()) {
@@ -304,14 +345,10 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Card(Modifier.fillMaxWidth()) {
-                            androidx.compose.material3.ListItem(
-                                headlineContent = { Text("Start on boot") },
-                                supportingContent = { Text("Automatically restart the network meter after your phone restarts") },
-                                leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
-                                modifier = Modifier.clickable { startOnBoot = !startOnBoot; Prefs.setStartOnBoot(this@MainActivity, startOnBoot) },
-                                trailingContent = { Switch(checked = startOnBoot, onCheckedChange = { startOnBoot = it; Prefs.setStartOnBoot(this@MainActivity, it) }) },
-                            )
+                        N2K02SettingsGroup(title = "Automatic startup") {
+                            N2K02SettingsToggleRow(title = "Start on boot", icon = Icons.Rounded.RestartAlt,
+                                subtitle = "Automatically restart the network meter after your phone restarts",
+                                checked = startOnBoot, onCheckedChange = { startOnBoot = it; Prefs.setStartOnBoot(this@MainActivity, it) })
                         }
                     }
                     if (!batteryOk) item {
@@ -350,91 +387,44 @@ class MainActivity : ComponentActivity() {
                     item { PositionCard() }
                 }
             } else if (showingSettings) {
-                // Same mRadio Settings typography, alignment and section spacing.
                 LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = 12.dp, end = 12.dp,
-                        top = padding.calculateTopPadding() + 8.dp,
-                        bottom = padding.calculateBottomPadding() + 24.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp,
+                        top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Text(
-                            "Network",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 8.dp),
-                        )
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Network refresh") },
-                            supportingContent = { Text("Update download and upload every $interval sec") },
-                            leadingContent = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-                            trailingContent = { Text("${interval}s", color = MaterialTheme.colorScheme.primary) },
-                            modifier = Modifier.clickable {
-                                showingNetworkRefresh = true
-                                showingStartup = false
-                                showingSettings = false
-                            },
-                        )
+                        N2K02SettingsGroup(title = "Network") {
+                            N2K02SettingsRow(title = "Network refresh", icon = Icons.Rounded.Refresh,
+                                subtitle = "Update download and upload every $interval sec",
+                                trailing = { Text("${interval}s", color = MaterialTheme.colorScheme.primary) },
+                                onClick = { showingNetworkRefresh = true; showingStartup = false; showingSettings = false })
+                            N2K02SettingsDivider()
+                            N2K02SettingsRow(title = "Overlay position", icon = Icons.Rounded.Tune,
+                                subtitle = "Adjust the horizontal and vertical position of the speed meter",
+                                onClick = { showingOverlayPosition = true; showingNetworkRefresh = false; showingStartup = false; showingSettings = false })
+                            N2K02SettingsDivider()
+                            N2K02SettingsRow(title = "Appearance", icon = Icons.Rounded.Palette,
+                                subtitle = "Text size, text colour and speed units",
+                                onClick = { showingAppearance = true; showingSettings = false })
+                            N2K02SettingsDivider()
+                            N2K02SettingsRow(title = "Startup", icon = Icons.Rounded.RestartAlt,
+                                subtitle = if (startOnBoot) "Starts automatically after reboot" else "Manual start after reboot",
+                                onClick = { showingStartup = true; showingSettings = false })
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                N2K02SettingsDivider()
+                                N2K02SettingsRow(title = "Quick Settings tile", icon = Icons.Rounded.ToggleOn,
+                                    subtitle = "Add a tile that turns the meter on or off",
+                                    onClick = { MeterTileService.requestAdd(this@MainActivity) })
+                            }
+                        }
                     }
                     item {
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Overlay position") },
-                            supportingContent = { Text("Adjust the horizontal and vertical position of the speed meter") },
-                            leadingContent = { Icon(Icons.Rounded.Tune, contentDescription = null) },
-                            trailingContent = { Text("›", color = MaterialTheme.colorScheme.primary) },
-                            modifier = Modifier.clickable {
-                                showingOverlayPosition = true
-                                showingNetworkRefresh = false
-                                showingStartup = false
-                                showingSettings = false
-                            },
-                        )
-                    }
-                    item {
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Appearance") },
-                            supportingContent = { Text("Text size, text colour and speed units") },
-                            leadingContent = { Icon(Icons.Rounded.Palette, contentDescription = null) },
-                            trailingContent = { Text("›", color = MaterialTheme.colorScheme.primary) },
-                            modifier = Modifier.clickable { showingAppearance = true; showingSettings = false },
-                        )
-                    }
-                    item {
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Startup") },
-                            supportingContent = { Text(if (startOnBoot) "Starts automatically after reboot" else "Manual start after reboot") },
-                            leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
-                            trailingContent = { Text("›", color = MaterialTheme.colorScheme.primary) },
-                            modifier = Modifier.clickable { showingStartup = true; showingSettings = false },
-                        )
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) item {
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("Quick Settings tile") },
-                            supportingContent = { Text("Add a tile that turns the meter on or off") },
-                            leadingContent = { Icon(Icons.Rounded.ToggleOn, contentDescription = null) },
-                            modifier = Modifier.clickable { MeterTileService.requestAdd(this@MainActivity) },
-                        )
-                    }
-                    item {
-                        Text(
-                            "App information",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 12.dp),
-                        )
-
-                        androidx.compose.material3.ListItem(
-                            headlineContent = { Text("About & updates") },
-                            supportingContent = {
-                                Text(if (updateStatus.hasPendingUpdate()) "A new update is available" else "Version and update checks")
-                            },
-                            leadingContent = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
-                            trailingContent = { dev.n2k02.updater.N2K02UpdateBadge(updateStatus) },
-                            modifier = Modifier.clickable { showingUpdates = true },
-                        )
+                        N2K02SettingsGroup(title = "App information") {
+                            N2K02SettingsRow(title = "About & updates", icon = Icons.Rounded.SystemUpdate,
+                                subtitle = if (updateStatus.hasPendingUpdate()) "A new update is available" else "Version and update checks",
+                                trailing = { dev.n2k02.updater.N2K02UpdateBadge(updateStatus) },
+                                onClick = { showingUpdates = true })
+                        }
                     }
                 }
             } else {
@@ -466,30 +456,67 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SettingCard(
-        containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
         content: @Composable () -> Unit,
     ) {
-        Card(
+        if (containerColor == MaterialTheme.colorScheme.surfaceContainerLow) {
+            N2K02DashboardPanel(Modifier.fillMaxWidth()) { Column { content() } }
+        } else Card(
             colors = CardDefaults.cardColors(containerColor = containerColor),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(20.dp)) { content() }
+            Column(Modifier.padding(16.dp)) { content() }
         }
     }
 
     @Composable
     private fun SpeedCard() = SettingCard {
-        SpeedRow("Download", down, MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
-        SpeedRow("Upload", up, MaterialTheme.colorScheme.tertiary)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (useSingleDashboardColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeedRateTile("Download", down, Icons.Default.ArrowDownward, N2K02DashboardTone.INFO, Modifier.fillMaxWidth())
+                    SpeedRateTile("Upload", up, Icons.Default.ArrowUpward, N2K02DashboardTone.GOOD, Modifier.fillMaxWidth())
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpeedRateTile("Download", down, Icons.Default.ArrowDownward, N2K02DashboardTone.INFO, Modifier.weight(1f))
+                SpeedRateTile("Upload", up, Icons.Default.ArrowUpward, N2K02DashboardTone.GOOD, Modifier.weight(1f))
+            }
+        }
         if (readings.size > 1) {
-            val peak = readings.maxOf { maxOf(it.downBps, it.upBps) }
-            val peakText = SpeedMeter.format(peak, byteUnits)
+            val peakText = SpeedMeter.format(readings.peak, byteUnits)
+            LaunchedEffect(readings.usedRust) {
+                AppLog.add("METER", "GRAPH_ENGINE " + if (readings.usedRust) "rust" else "fallback")
+            }
             Spacer(Modifier.height(16.dp))
             SpeedGraph(readings, peakText)
             Spacer(Modifier.height(6.dp))
             LabelWithValue("Recent peak", peakText)
+        }
+    }
+
+    @Composable
+    private fun SpeedRateTile(label: String, value: String,
+                              icon: androidx.compose.ui.graphics.vector.ImageVector,
+                              tone: N2K02DashboardTone, modifier: Modifier) {
+        val theme = MaterialTheme.colorScheme
+        Surface(
+            modifier = modifier,
+            color = theme.surfaceContainerHigh,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, theme.outlineVariant),
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(icon, null, tint = tone.colorsFor(theme.surfaceContainerHigh).surfaceInk,
+                        modifier = Modifier.size(18.dp))
+                    Text(label, style = MaterialTheme.typography.labelLarge)
+                }
+                Text(value, style = MaterialTheme.typography.headlineSmall,
+                    color = if (theme.surface.luminance() > 0.5f) tone.colorsFor(theme.surfaceContainerHigh).surfaceInk else theme.onSurface)
+            }
         }
     }
 
@@ -512,9 +539,43 @@ class MainActivity : ComponentActivity() {
             }
         }
         SettingCard {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                DataPeriod("Used today", dataUse?.today, Modifier.weight(1f))
-                DataPeriod("Used this month", dataUse?.month, Modifier.weight(1f))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (useSingleDashboardColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DataPeriod("Used today", dataUse?.today, Modifier.fillMaxWidth())
+                        DataPeriod("Used this month", dataUse?.month, Modifier.fillMaxWidth())
+                    }
+                } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DataPeriod("Used today", dataUse?.today, Modifier.weight(1f))
+                    DataPeriod("Used this month", dataUse?.month, Modifier.weight(1f))
+                }
+            }
+            if (inFront && NativeMeter.AVAILABLE) {
+                var show by androidx.compose.runtime.remember { mutableStateOf(false) }
+                FilledTonalButton(onClick = { show = !show }) {
+                    Text(if (show) "Hide usage by UID" else "Show top UIDs today")
+                }
+                if (show) {
+                    var result by androidx.compose.runtime.remember { mutableStateOf<LongArray?>(null) }
+                    var loading by androidx.compose.runtime.remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) {
+                        try { result = withContext(Dispatchers.IO) { DataUsage(this@MainActivity).topUsage() } }
+                        finally { loading = false }
+                    }
+                    val rows = result
+                    when {
+                        loading -> Text("Reading usage…")
+                        rows == null -> Text("Usage by UID unavailable")
+                        rows.isEmpty() -> Text("No UID usage reported")
+                        else -> {
+                            Text("Snapshot from Android. Apps can share a UID.", style = MaterialTheme.typography.bodySmall)
+                            for (i in rows.indices step 3) {
+                                Text("UID ${rows[i]} · Wi-Fi ${DataText.bytes(rows[i+1])} · Mobile ${DataText.bytes(rows[i+2])}",
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -539,7 +600,8 @@ class MainActivity : ComponentActivity() {
         val period = screenOff
         val unusual = period?.unusual == true
         val scheme = MaterialTheme.colorScheme
-        SettingCard(containerColor = if (unusual) scheme.errorContainer else scheme.surfaceContainerHighest) {
+        val light = scheme.surface.luminance() > 0.5f
+        SettingCard(containerColor = if (unusual && light) scheme.errorContainer else scheme.surfaceContainerLow) {
             totalBytes?.let { LabelWithValue("Data since your phone started", DataText.bytes(it)) }
             if (period != null) {
                 Spacer(Modifier.height(8.dp))
@@ -550,10 +612,11 @@ class MainActivity : ComponentActivity() {
             }
             if (unusual) {
                 Spacer(Modifier.height(8.dp))
+                if (!light) N2K02DashboardStatusChip("Unusual background traffic", N2K02DashboardTone.WARN)
                 Text(
                     "That is far more than usual. An app may be busy in the background, which also uses battery.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onErrorContainer,
+                    color = if (light) scheme.onErrorContainer else scheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
                 FilledTonalButton(onClick = ::openDataUsage) { Text("See which apps") }
@@ -561,26 +624,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun SpeedRow(label: String, value: String, color: Color) {
-        val arrow = if (label == "Download") "↓" else "↑"
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            Text(arrow, style = MaterialTheme.typography.displaySmall, color = color)
-            Text(value, style = MaterialTheme.typography.displaySmall, color = color)
-        }
-    }
-
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun ActionCard(text: String, onClick: () -> Unit, title: String? = null, error: Boolean = false) {
         val scheme = MaterialTheme.colorScheme
-        SettingCard(containerColor = if (error) scheme.errorContainer else scheme.surfaceContainer) {
+        val light = scheme.surface.luminance() > 0.5f
+        SettingCard(containerColor = if (error && light) scheme.errorContainer else scheme.surfaceContainer) {
+            if (error && !light) N2K02DashboardStatusChip("Permission required", N2K02DashboardTone.WARN)
             if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
             Text(
                 text,
                 style = if (error) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                color = if (error) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                color = if (error && light) scheme.onErrorContainer else scheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
             Button(onClick = onClick, shapes = ButtonDefaults.shapes()) { Text("Allow") }
@@ -601,9 +656,12 @@ class MainActivity : ComponentActivity() {
         Slider(
             value = hPos,
             onValueChange = {
+                val changed = hPos.toInt() != it.toInt()
                 hPos = it
-                Prefs.setPosition(this@MainActivity, it.toInt())
-                SpeedOverlay.applySettings()
+                if (changed) {
+                    Prefs.setPosition(this@MainActivity, it.toInt())
+                    SpeedOverlay.applyPositionSettings()
+                }
             },
             valueRange = H_MIN..1000f,
         )
@@ -611,9 +669,12 @@ class MainActivity : ComponentActivity() {
         Slider(
             value = vPos,
             onValueChange = {
+                val changed = vPos.toInt() != it.toInt()
                 vPos = it
-                Prefs.setVerticalDp(this@MainActivity, it.toInt())
-                SpeedOverlay.applySettings()
+                if (changed) {
+                    Prefs.setVerticalDp(this@MainActivity, it.toInt())
+                    SpeedOverlay.applyPositionSettings()
+                }
             },
             valueRange = Prefs.V_MIN.toFloat()..Prefs.V_MAX.toFloat(),
         )
@@ -621,7 +682,7 @@ class MainActivity : ComponentActivity() {
         FilledTonalButton(
             onClick = {
                 Prefs.resetPosition(this@MainActivity)
-                SpeedOverlay.applySettings()
+                SpeedOverlay.applyPositionSettings()
                 hPos = Prefs.position(this@MainActivity).toFloat()
                 vPos = Prefs.verticalDp(this@MainActivity).toFloat()
             },
@@ -631,15 +692,23 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun LabelWithValue(label: String, value: String) {
-        Row {
-            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (useSingleDashboardColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge)
+                    Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+            } else Row {
+                Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 
     @Composable
-    private fun NetworkRefreshCard() = SettingCard {
-        Text("Network refresh", style = MaterialTheme.typography.titleMedium)
+    private fun NetworkRefreshCard() = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingCard {
+        Text("Sampling interval", style = MaterialTheme.typography.titleMedium)
         Text(
             "Choose how often download and upload speeds are sampled and shown in the status bar.",
             style = MaterialTheme.typography.bodyMedium,
@@ -650,10 +719,13 @@ class MainActivity : ComponentActivity() {
         Slider(
             value = interval.toFloat(),
             onValueChange = { value ->
-                interval = value.toInt().coerceIn(1, 10)
-                Prefs.setIntervalSec(this@MainActivity, interval)
-                SpeedOverlay.applySettings()
+                val next = value.toInt().coerceIn(1, 10)
+                if (interval != next) {
+                    interval = next
+                    Prefs.setIntervalSec(this@MainActivity, interval)
+                }
             },
+            onValueChangeFinished = { SpeedOverlay.applyRefreshSettings() },
             valueRange = 1f..10f,
             steps = 8,
         )
@@ -661,28 +733,18 @@ class MainActivity : ComponentActivity() {
             Text("1 sec", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("10 sec", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(16.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.clickable { changeAutomaticRefresh(!automaticRefresh) },
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Save battery automatically", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Checks less often while the network is quiet or Battery Saver is on, and returns to your interval as soon as data flows.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = automaticRefresh, onCheckedChange = ::changeAutomaticRefresh)
+        }
+        N2K02SettingsGroup(title = "Automatic refresh") {
+            N2K02SettingsToggleRow(title = "Save battery automatically", icon = Icons.Rounded.Refresh,
+                subtitle = "Checks less often while the network is quiet or Battery Saver is on, and returns to your interval as soon as data flows.",
+                checked = automaticRefresh, onCheckedChange = ::changeAutomaticRefresh)
         }
     }
 
     private fun changeAutomaticRefresh(enabled: Boolean) {
         automaticRefresh = enabled
         Prefs.setAutomaticRefresh(this, enabled)
-        SpeedOverlay.applySettings()
+        SpeedOverlay.applyRefreshSettings()
     }
 
     @Composable
@@ -708,14 +770,24 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Choice(options: List<Pair<Int, String>>, current: Int, onPick: (Int) -> Unit) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, (value, label) ->
-                SegmentedButton(
-                    selected = value == current,
-                    onClick = { onPick(value) },
-                    shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
-                    label = { Text(label) },
-                )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (useSingleDashboardColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+                Column {
+                    options.forEach { (value, label) ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(selected = value == current, role = Role.RadioButton, onClick = { onPick(value) }),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f))
+                            RadioButton(selected = value == current, onClick = null)
+                        }
+                    }
+                }
+            } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { i, (value, label) ->
+                    SegmentedButton(selected = value == current, onClick = { onPick(value) },
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
+                        modifier = Modifier.heightIn(min = 48.dp), label = { Text(label) })
+                }
             }
         }
     }

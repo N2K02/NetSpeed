@@ -37,6 +37,17 @@ class DataUseTest {
         assertEquals(1_100L, summary.month.total)
     }
 
+    @Test fun identicalDayAndMonthUsesOneQueryPerTransport() {
+        val calls = mutableListOf<Pair<Boolean, Long>>()
+        val summary = DataUsage.summary(100L, 100L, true) { mobile, start ->
+            calls += mobile to start
+            if (mobile) null else 5L
+        }
+        assertEquals(listOf(false to 100L, true to 100L), calls)
+        assertEquals(summary.today, summary.month)
+        assertNull(summary.today.total)
+    }
+
     @Test fun aCounterThatCannotBeReadIsUnknownAndNotZero() {
         val today = DataUsage.summary(1, 1, hasMobile = true) { mobile, _ -> if (mobile) null else 5L }.today
         assertEquals(DataUse(wifi = 5, mobile = null), today)

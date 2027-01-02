@@ -10,15 +10,15 @@ class NetSpeedOverlayLifecycleTest {
             File("src/main/java/com/netspeed/app/$path"))
             .first { it.isFile }.readText()
 
-    @Test fun pollingStopsWhenScreenOffOrStatusBarHidden() {
+    @Test fun pollingStopsOnlyWhenScreenOff() {
         val overlay = source("SpeedOverlay.kt")
-        assertTrue(overlay.contains("if (!screenOn || !statusBarVisible) return"))
-        assertTrue(overlay.contains("if (screenOn && statusBarVisible)"))
+        assertTrue(overlay.contains("if (!screenOn) return"))
+        assertTrue(overlay.contains("if (screenOn)"))
         assertTrue(overlay.contains("handler.removeCallbacks(tick)"))
         assertTrue(overlay.contains("Intent.ACTION_SCREEN_OFF ->"))
         assertTrue(overlay.contains("Intent.ACTION_SCREEN_ON ->"))
-        assertTrue(overlay.contains("setStatusBarVisible(insets.isVisible"))
-        assertTrue(overlay.contains("setStatusBarVisible(flags and View.SYSTEM_UI_FLAG_FULLSCREEN == 0)"))
+        assertFalse(overlay.contains("statusBarVisible"))
+        assertTrue(overlay.contains("handler.removeCallbacks(place)"))
         assertTrue(overlay.contains("meter?.reset()"))
     }
 
@@ -43,9 +43,9 @@ class NetSpeedOverlayLifecycleTest {
         val prefs = source("Prefs.kt")
         assertTrue(prefs.contains("coerceIn(1, 10)"))
         val meter = source("SpeedMeter.kt")
-        assertTrue(meter.contains("TrafficStats.getTotalRxBytes()"))
-        assertTrue(meter.contains("TrafficStats.getTotalTxBytes()"))
-        assertTrue(meter.contains("vpnActive()"))
+        assertTrue(meter.contains("TrafficStats::getTotalRxBytes"))
+        assertTrue(meter.contains("TrafficStats::getTotalTxBytes"))
+        assertTrue(meter.contains("NetworkCapabilities.TRANSPORT_VPN"))
         assertTrue(source("SpeedOverlay.kt")
             .contains("Prefs.intervalSec(ctx) * 1000L"))
     }

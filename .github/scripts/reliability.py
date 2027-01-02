@@ -110,7 +110,7 @@ def tap_target(pkg, label):
     raise AssertionError("missing control " + label)
 
 
-def ui_variant(pkg, out, label):
+def ui_variant(pkg, out, label, additional_labels=(), screenshot_name="dark-large-font"):
     """Actual dark/large-font screenshot and accessible named control, then restore settings."""
     out = Path(out)
     old_scale = shell("settings get system font_scale")
@@ -119,8 +119,9 @@ def ui_variant(pkg, out, label):
         shell("settings put system font_scale 1.3")
         time.sleep(5)
         wait(lambda: focus() == pkg, "activity left foreground after configuration change", 45)
-        tap_target(pkg, label)  # Find, do not activate.
-        screenshot(out, "dark-large-font")
+        for target in (label, *additional_labels):
+            tap_target(pkg, target)  # Find, do not activate.
+        screenshot(out, screenshot_name)
     finally:
         shell("settings " + ("delete system font_scale" if old_scale == "null" else "put system font_scale " + old_scale))
         shell("cmd uimode night no")

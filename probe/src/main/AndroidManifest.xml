@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Never shipped. Built only for the emulator test in .github/workflows/meter-check.yml. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name=".NativeProbe" android:targetPackage="com.netspeed.app" />
     <application android:label="Probe" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".ProbeActivity" android:exported="true" android:launchMode="singleTask" />
     </application>

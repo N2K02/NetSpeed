@@ -1,10 +1,35 @@
 package com.netspeed.app
 
-/** When the meter shows: with the status bar, and whenever Android doesn't say. */
+/** Public Android touch-obscuring limit applies to one untrusted overlay.
+ * Unknown/malformed platform limits cannot safely promise pass-through. */
 internal object MeterVisibility {
-    /** [reported] is null while Android has no answer yet. A meter must never stay hidden on a guess. */
-    fun statusBarVisible(reported: Boolean?): Boolean = reported ?: true
+    fun windowAlpha(apiLevel: Int, maximum: Float?): Float? =
+        if (apiLevel < 31) 1f
+        else maximum?.takeIf { it.isFinite() && it > 0f && it <= 1f }
+            ?.let { minOf(it, 0.8f) }
 
-    /** Opacity of the whole window. It keeps its surface at 0, so Android keeps informing it. */
-    fun windowAlpha(statusBarVisible: Boolean): Float = if (statusBarVisible) 1f else 0f
+    data class Placement(val xFromRight: Int, val y: Int)
+
+    /** Keep the existing horizontal/vertical settings, with enough room for text
+     * at either edge and platform-reported cutouts. Coordinates are physical. */
+    fun placement(
+        width: Int, height: Int, textWidth: Int, rowHeight: Int,
+        position: Int, vertical: Int, leftInset: Int, rightInset: Int,
+        cutoutLeft: Int = 0, cutoutRight: Int = 0, cutoutBottom: Int = 0,
+    ): Placement {
+        if (width <= 0 || height <= 0) return Placement(0, 0)
+        val left = leftInset.coerceIn(0, width - 1)
+        val right = (width - rightInset.coerceIn(0, width - left - 1))
+        val content = textWidth.coerceIn(1, right - left)
+        val row = rowHeight.coerceIn(1, height)
+        val desiredRight = (width.toLong() * position.coerceIn(0, 1000) / 1000).toInt()
+        val end = desiredRight.coerceIn(left + content, right)
+        var y = vertical.coerceIn(0, height - row)
+        // A center notch can occupy part of the status row. Only move below it
+        // when the selected interval actually intersects its reported bounds.
+        if (cutoutBottom > y && end > cutoutLeft && end - content < cutoutRight) {
+            y = cutoutBottom.coerceIn(0, height - row)
+        }
+        return Placement(width - end, y)
+    }
 }
