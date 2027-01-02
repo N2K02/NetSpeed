@@ -1,10 +1,10 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-304 -->
+<!-- Compared with: experimental-pr-63-run-305 -->
 
-- Improved: Rust raw Android usage compaction skips inactive and ignored buckets before writing the ranking buffer, while validating every bucket.
-- Added: Sparse 8192-bucket parity and invalid ignored-bucket regression tests.
+- Improved: Shared Rust networking and manual updater now use the verified measurement-ledger release.
+- Added: Immutable dependency checks reject retired updater versions and retain artifact verification.
 
 ## Stable
 <!-- Compared with: v7.6 -->
