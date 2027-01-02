@@ -341,14 +341,22 @@ mod tick_tests{
 // Compact in place to keep the no_std build allocation-free.
 fn rank_usage(rows: &mut [[i64; 3]]) -> Option<usize> {
     if rows.len() > 8192 { return None; }
+    // Discard irrelevant rows before sorting. Validate nonnegative UIDs
+    // even when their counters are zero, preserving rejection semantics.
+    let mut retained=0;
+    for index in 0..rows.len() {
+        let [uid,wifi,mobile]=rows[index];
+        if uid<0 {continue;}
+        if uid>i32::MAX as i64 || wifi<0 || mobile<0 {return None;}
+        if wifi==0 && mobile==0 {continue;}
+        rows[retained]=[uid,wifi,mobile];
+        retained+=1;
+    }
+    let rows=&mut rows[..retained];
     rows.sort_unstable_by_key(|r| r[0]);
     let mut used = 0;
     for index in 0..rows.len() {
         let [uid, wifi, mobile] = rows[index];
-        // Android uses negative UIDs for removed apps and tethering.
-        if uid < 0 { continue; }
-        if uid > i32::MAX as i64 || wifi < 0 || mobile < 0 { return None; }
-        if wifi == 0 && mobile == 0 { continue; }
         if used == 0 || rows[used-1][0] != uid {
             rows[used] = [uid, 0, 0];
             used += 1;
@@ -412,6 +420,17 @@ mod usage_tests {
         let mut ties=[[9,3,0],[8,0,3],[7,2,1],[6,3,0],[5,1,2],[4,3,0]];
         assert_eq!(rank_usage(&mut ties),Some(5));
         assert_eq!(ties.map(|r|r[0])[..5],[4,5,6,7,8]);
+    }
+    #[test]
+    fn sparse_usage_discards_only_irrelevant_rows() {
+        let mut rows=vec![[-1,-1,-1];8192];
+        for i in (0..8192).step_by(7) {rows[i]=[i as i64,0,0];}
+        rows[10]=[6,2,3];rows[13]=[6,5,0];rows[19]=[4,8,2];
+        assert_eq!(rank_usage(&mut rows),Some(2));
+        assert_eq!(&rows[..2],&[[4,8,2],[6,7,3]]);
+        assert_eq!(rank_usage(&mut [[i32::MAX as i64+1,0,0]]),None);
+        assert_eq!(rank_usage(&mut [[0,0,-1]]),None);
+        assert_eq!(rank_usage(&mut [[-1,-1,-1],[0,0,0]]),Some(0));
     }
     #[test]
     fn bounds_and_rejects_invalid_snapshots() {

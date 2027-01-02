@@ -1,10 +1,10 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-301 -->
+<!-- Compared with: experimental-pr-63-run-302 -->
 
-- Improved: Rust graph snapshots traverse contiguous ring slices instead of calculating a circular index for every point.
-- Added: Regression tests for graph ordering, scaling, wrapped samples and rejection of invalid data.
+- Improved: Rust usage ranking filters inactive and ignored UID rows before sorting.
+- Added: Sparse counter and invalid-row regression tests.
 
 ## Stable
 <!-- Compared with: v7.6 -->
