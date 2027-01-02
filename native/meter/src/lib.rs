@@ -139,19 +139,24 @@ fn graph_snapshot(down:&[f64],up:&[f64],next:usize,count:usize,out:&mut [f64])->
     let size=down.len();
     if size==0||size>MAX_GRAPH||up.len()!=size||next>=size||count>size||
         out.len()!=1+count*2{return false;}
-    let oldest=(next+size-count)%size;
+    let oldest=if next>=count {next-count}else{size-(count-next)};
+    let first=count.min(size-oldest);
+    let second=count-first;
+    // At most two contiguous spans, in chronological order. Avoid modulo
+    // and repeated indexing for each point during both passes.
+    let points=|| down[oldest..oldest+first].iter().zip(&up[oldest..oldest+first])
+        .chain(down[..second].iter().zip(&up[..second]));
     let mut peak=0.0f64;
-    for i in 0..count {
-        let at=(oldest+i)%size;
-        if !down[at].is_finite()||!up[at].is_finite()||down[at]<0.0||up[at]<0.0{return false;}
-        peak=peak.max(down[at]).max(up[at]);
+    for (&d,&u) in points() {
+        if !d.is_finite()||!u.is_finite()||d<0.0||u<0.0{return false;}
+        peak=peak.max(d).max(u);
     }
+    // Publish only after every retained sample has been checked.
     out[0]=peak;
     let scale=peak.max(100_000.0);
-    for i in 0..count {
-        let at=(oldest+i)%size;
-        out[1+2*i]=(down[at]/scale).clamp(0.0,1.0);
-        out[2+2*i]=(up[at]/scale).clamp(0.0,1.0);
+    for ((&d,&u),pair) in points().zip(out[1..].chunks_exact_mut(2)) {
+        pair[0]=(d/scale).clamp(0.0,1.0);
+        pair[1]=(u/scale).clamp(0.0,1.0);
     }
     true
 }
@@ -167,6 +172,57 @@ pub unsafe extern "C" fn netspeed_graph(down:*const f64,up:*const f64,size:usize
 #[cfg(test)]
 mod graph_tests{
     use super::*;
+    fn graph_reference(down:&[f64],up:&[f64],next:usize,count:usize,out:&mut [f64])->bool {
+        let size=down.len();
+        if size==0||size>MAX_GRAPH||up.len()!=size||next>=size||count>size||
+            out.len()!=1+count*2{return false;}
+        let oldest=(next+size-count)%size;
+        let mut peak=0.0f64;
+        for i in 0..count {
+            let at=(oldest+i)%size;
+            if !down[at].is_finite()||!up[at].is_finite()||down[at]<0.0||up[at]<0.0{return false;}
+            peak=peak.max(down[at]).max(up[at]);
+        }
+        out[0]=peak;
+        let scale=peak.max(100_000.0);
+        for i in 0..count {
+            let at=(oldest+i)%size;
+            out[1+2*i]=(down[at]/scale).clamp(0.0,1.0);
+            out[2+2*i]=(up[at]/scale).clamp(0.0,1.0);
+        }
+        true
+    }
+    
+        #[test]fn contiguous_graph_matches_modulo_reference(){
+        for size in [1,2,3,7,31,64,512] {
+            let down:Vec<f64>=(0..size).map(|i| ((i*7919)%999983) as f64).collect();
+            let up:Vec<f64>=(0..size).map(|i| ((i*1543)%190001) as f64).collect();
+            for next in 0..size {
+                for count in 0..=size {
+                    // Exhaust small rings; sample the largest ring's counts
+                    // while still testing every wrap position and boundaries.
+                    if size==512 && count%17!=0 && count!=size {continue;}
+                    let mut expected=vec![-1.0;1+2*count];
+                    let mut actual=expected.clone();
+                    assert!(graph_reference(&down,&up,next,count,&mut expected));
+                    assert!(graph_snapshot(&down,&up,next,count,&mut actual));
+                    assert_eq!(actual,expected,"size={size} next={next} count={count}");
+                }
+            }
+        }
+    }
+    #[test]fn wrapped_graph_rejects_invalid_retained_point_without_writes(){
+        let down=[1000.0,f64::NAN,3000.0,4000.0];
+        let up=[0.0;4];
+        let mut out=[-1.0;7];
+        assert!(!graph_snapshot(&down,&up,2,3,&mut out));
+        assert_eq!(out,[-1.0;7]);
+        // The invalid point is outside the retained chronological span.
+        assert!(graph_snapshot(&down,&up,1,3,&mut out));
+        let mut expected=[-1.0;7];
+        assert!(graph_reference(&down,&up,1,3,&mut expected));
+        assert_eq!(out,expected);
+    }
     #[test]fn wrapped_ring_oldest_first_and_shared_scale(){
         let mut out=[0.0;7];assert!(graph_snapshot(&[100000.,200000.,300000.],&[0.,400000.,500000.],1,3,&mut out));
         assert_eq!(out,[500000.,0.4,0.8,0.6,1.0,0.2,0.0]);
