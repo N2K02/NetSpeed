@@ -1,10 +1,10 @@
 # Release notes
 
 ## Experimental
-<!-- Compared with: experimental-pr-63-run-302 -->
+<!-- Compared with: experimental-pr-63-run-304 -->
 
-- Improved: Rust usage ranking filters inactive and ignored UID rows before sorting.
-- Added: Sparse counter and invalid-row regression tests.
+- Improved: Rust raw Android usage compaction skips inactive and ignored buckets before writing the ranking buffer, while validating every bucket.
+- Added: Sparse 8192-bucket parity and invalid ignored-bucket regression tests.
 
 ## Stable
 <!-- Compared with: v7.6 -->

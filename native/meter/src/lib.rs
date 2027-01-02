@@ -449,18 +449,25 @@ mod usage_tests {
 fn rank_raw_usage(data: &mut [i64]) -> Option<usize> {
     if data.len() % 4 != 0 || data.len() / 4 > 8192 { return None; }
     let count = data.len() / 4;
+    let mut retained = 0;
     for i in 0..count {
         let at = i * 4;
         let (uid, rx, tx, route) = (data[at], data[at+1], data[at+2], data[at+3]);
         if rx < 0 || tx < 0 || !(0..=1).contains(&route) { return None; }
         let total = rx.checked_add(tx)?;
-        let target = i * 3;
+        // Validate even ignored buckets before skipping them. Do not copy
+        // inactive rows into the compact prefix just to discard them later.
+        if uid < 0 { continue; }
+        if uid > i32::MAX as i64 { return None; }
+        if total == 0 { continue; }
+        let target = retained * 3;
         data[target] = uid;
         data[target+1] = if route == 0 { total } else { 0 };
         data[target+2] = if route == 1 { total } else { 0 };
+        retained += 1;
     }
-    // SAFETY: the compact prefix has count contiguous aligned i64 triples.
-    let rows = unsafe { core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<[i64; 3]>(), count) };
+    // SAFETY: the compact prefix has retained contiguous aligned i64 triples.
+    let rows = unsafe { core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<[i64; 3]>(), retained) };
     rank_usage(rows).map(|n| n * 3)
 }
 
@@ -482,6 +489,30 @@ mod raw_usage_tests {
         assert_eq!(rank_raw_usage(&mut raw), Some(6));
         assert_eq!(&raw[..6], &[10,100,0,11,70,30]);
         assert_eq!(rank_raw_usage(&mut []), Some(0));
+    }
+    #[test]
+    fn sparse_raw_buckets_match_unfiltered_reference() {
+        for count in [0, 1, 5, 31, 8192] {
+            let mut raw = Vec::new();
+            let mut rows = Vec::new();
+            for i in 0..count {
+                let uid = if i % 3 == 0 { -1 } else { (i % 17) as i64 };
+                let rx = if i % 11 == 0 { 7 } else { 0 };
+                let tx = if i % 13 == 0 { 5 } else { 0 };
+                let route = (i % 2) as i64;
+                raw.extend_from_slice(&[uid, rx, tx, route]);
+                rows.push([uid, if route == 0 { rx + tx } else { 0 },
+                    if route == 1 { rx + tx } else { 0 }]);
+            }
+            let expected = rank_usage(&mut rows).unwrap();
+            assert_eq!(rank_raw_usage(&mut raw), Some(expected * 3));
+            for (i, row) in rows[..expected].iter().enumerate() {
+                assert_eq!(&raw[i * 3..i * 3 + 3], row);
+            }
+        }
+        assert_eq!(rank_raw_usage(&mut [i32::MAX as i64 + 1, 0, 0, 0]), None);
+        assert_eq!(rank_raw_usage(&mut [-1, i64::MAX, 1, 1]), None);
+        assert_eq!(rank_raw_usage(&mut [-1, 0, 0, 2]), None);
     }
     #[test]
     fn reject_invalid_bucket_even_for_ignored_uid() {
